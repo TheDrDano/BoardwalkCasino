@@ -38,7 +38,8 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
     const unit = Math.min(width / across, height / down);
     const stretch = Math.min(1.45, width / across / unit);
     const x = (at: number) => width / 2 + at * unit * stretch;
-    const y = (at: number) => (DROP + 0.25 + at) * unit;
+    const above = (height - down * unit) / 2;
+    const y = (at: number) => above + (DROP + 0.25 + at) * unit;
 
     const fall = onThisBoard ? run.current?.fall : undefined;
     const now = clock.current;

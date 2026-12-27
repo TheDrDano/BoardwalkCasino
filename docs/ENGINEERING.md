@@ -86,7 +86,7 @@ The slot lever and the time that cards take to land are for the feel of it. They
 1. Add it to `src/lib/games.ts`. The lobby, the panel and the database all start from that list.
 2. Write the rules in `src/server/games/`. Read `types.ts` first. No database and no balances in there.
 3. Register it in `src/server/games/registry.ts`.
-4. Draw it in `src/components/play/boards/`, and add it to `index.ts` there.
+4. Draw it in `src/components/play/boards/`, and add it to `index.ts` there. Its picture for the lobby goes in `src/components/play/pictures.tsx`.
 5. Deploy both parts. `casino-migrate` adds its limits. Without those the game stays closed.
 
 If a game has more than one step, `redact()` decides what the browser gets to see. Leave something out of it, and players can read the next card.

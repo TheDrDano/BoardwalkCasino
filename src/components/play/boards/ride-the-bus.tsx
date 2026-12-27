@@ -2,7 +2,7 @@
 
 import { Icon } from "@/components/icons";
 import type { BoardProps } from "@/components/play/solo-game";
-import { Button, Multiplier, PlayingCard } from "@/components/ui";
+import { Button, Felt, Multiplier, PlayingCard } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 /** The four rungs, in order. */
@@ -32,8 +32,7 @@ type State = {
 export function RideTheBusBoard({ result, revealing, round, busy, act }: BoardProps) {
   const state = round?.state as State | undefined;
   const settled = result?.detail as
-    | { drawn: number[]; history: State["history"]; busted: boolean; stagesCleared: number }
-    | undefined;
+    { drawn: number[]; history: State["history"]; busted: boolean; stagesCleared: number } | undefined;
 
   const drawn = state?.drawn ?? settled?.drawn ?? [];
   const history = state?.history ?? settled?.history ?? [];
@@ -92,54 +91,54 @@ export function RideTheBusBoard({ result, revealing, round, busy, act }: BoardPr
   );
 
   return (
-    <div className="flex h-full flex-col justify-center gap-6">
-      {/* ------------------------------------------------------- the ladder */}
-      <div className="flex justify-center gap-1.5">
-        {STAGES.map((s, index) => {
-          const done = index < cleared;
-          const current = index === cleared && Boolean(round);
-          const lost = !round && !revealing && Boolean(settled?.busted) && index === cleared;
+    <div className="flex min-h-[420px] flex-1 flex-col gap-4">
+      <Felt className="justify-evenly gap-3 p-4">
+        {/* ------------------------------------------------------- the ladder */}
+        <div className="flex justify-center gap-1.5">
+          {STAGES.map((s, index) => {
+            const done = index < cleared;
+            const current = index === cleared && Boolean(round);
+            const lost = !round && !revealing && Boolean(settled?.busted) && index === cleared;
 
-          return (
-            <div
-              key={s.key}
-              className={cn(
-                "min-w-0 flex-1 rounded-lg border-2 px-1 py-1.5 text-center transition-colors sm:px-2",
-                lost
-                  ? "border-berry bg-berry-wash"
-                  : done
-                    ? "border-grass bg-grass-wash"
-                    : current
-                      ? "border-sea bg-sea-wash"
-                      : "border-line bg-mist",
-              )}
-            >
-              <p className="text-[10px] font-black uppercase tracking-wide text-ink-faint">
-                {index + 1}
-              </p>
-              <p className="text-[11px] font-bold leading-tight text-ink">{s.label}</p>
-            </div>
-          );
-        })}
-      </div>
+            return (
+              <div
+                key={s.key}
+                className={cn(
+                  "min-w-0 flex-1 rounded-lg border-2 px-1 py-1.5 text-center transition-colors sm:px-2",
+                  lost
+                    ? "border-coral bg-coral/30"
+                    : done
+                      ? "border-sunshine bg-sunshine/25"
+                      : current
+                        ? "border-white bg-white/20"
+                        : "border-white/20 bg-black/12",
+                )}
+              >
+                <p className="text-[10px] font-black uppercase tracking-wide text-white/65">{index + 1}</p>
+                <p className="text-[11px] font-bold leading-tight">{s.label}</p>
+              </div>
+            );
+          })}
+        </div>
 
-      {/* -------------------------------------------------------- the cards */}
-      <div className="flex justify-center gap-2">
-        {[0, 1, 2, 3].map((index) => (
-          <PlayingCard
-            key={`${index}:${drawn[index] ?? "slot"}`}
-            card={drawn[index] ?? null}
-            size="lg"
-            dealt={drawn[index] !== undefined}
-          />
-        ))}
-      </div>
+        {/* -------------------------------------------------------- the cards */}
+        <div className="flex justify-center gap-2">
+          {[0, 1, 2, 3].map((index) => (
+            <PlayingCard
+              key={`${index}:${drawn[index] ?? "slot"}`}
+              card={drawn[index] ?? null}
+              size="lg"
+              dealt={drawn[index] !== undefined}
+            />
+          ))}
+        </div>
 
-      {round ? (
-        <p className="text-center">
-          <Multiplier value={state?.multiplier ?? 1} className="text-3xl" />
-        </p>
-      ) : null}
+        {round ? (
+          <p className="text-center">
+            <Multiplier value={state?.multiplier ?? 1} className="text-3xl text-white!" />
+          </p>
+        ) : null}
+      </Felt>
 
       {/* ------------------------------------------------------ the answers */}
       <div className="mx-auto w-full max-w-md space-y-3">
@@ -203,8 +202,8 @@ export function RideTheBusBoard({ result, revealing, round, busy, act }: BoardPr
           </p>
         ) : (
           <p className="text-center text-xs leading-relaxed text-ink-faint">
-            Four questions, each one compounding. Bank after any of them, or push on — one wrong
-            answer ends the ride.
+            Four questions, each one compounding. Bank after any of them, or push on — one wrong answer ends
+            the ride.
           </p>
         )}
       </div>

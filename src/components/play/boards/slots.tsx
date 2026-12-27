@@ -1,62 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { BoardProps } from "@/components/play/solo-game";
-import { Icon, type IconName } from "@/components/icons";
-import { LINES, SYMBOLS } from "@shared/slots.mjs";
-import { Multiplier } from "@/components/ui";
+import { ArtDefs, SlotSymbol } from "@/components/play/art";
+import { SLOTS_SPIN_MS, slotsFreeSpinMs, SLOTS_BONUS_MS, type BoardProps } from "@/components/play/solo-game";
 import { cn } from "@/lib/utils";
+import { LINES, SYMBOLS } from "@shared/slots.mjs";
 
 /** Sunset Reels — 5x3, 20 lines, wilds and a free-spin round. */
 
-/**
- * Reel symbol -> icon, in the server's SYMBOLS order (src/server/games/slots.ts).
- * The engine sends indices; this array is the only place that decides what one
- * looks like.
- */
-const REEL_ICONS: IconName[] = [
-  "gem",
-  "seven",
-  "bell",
-  "star",
-  "cherry",
-  "lemon",
-  "grape",
-  "clover",
-  "burst",
-];
-
-/** Tints, so a jackpot line is readable at a glance rather than uniform grey. */
-const REEL_TINTS = [
-  "text-sea",
-  "text-coral",
-  "text-sunshine-deep",
-  "text-sunshine-deep",
-  "text-berry",
-  "text-sunshine-deep",
-  "text-coral-deep",
-  "text-grass",
-  "text-coral",
-];
-
 type LineWin = { line: number; symbol: number; count: number; multiplier: number; positions: number[][] };
-type Spin = { grid: number[][]; wins: LineWin[]; total: number };
-
-/**
- * The paytable, richest first, read straight off the engine.
- *
- * Restating the numbers here would create a second source of truth for what the
- * machine pays — and the copy that is wrong is always the one the player is
- * looking at.
- */
-const LINES_SHOWN = LINES;
+type Spin = { grid: number[][]; wins: LineWin[] };
 
 const EXTRA: Record<string, string> = {
   wild: " (substitutes)",
   scatter: " (free spins)",
 };
 
+/** Read straight off the engine, richest first, so it can't say anything else than what is paid. */
 const PAYTABLE = SYMBOLS.map((symbol, index) => ({
   key: symbol.key,
   index,
@@ -64,59 +25,108 @@ const PAYTABLE = SYMBOLS.map((symbol, index) => ({
   pays: symbol.pays as readonly number[],
 })).sort((a, b) => b.pays[4] - a.pays[4]);
 
-/**
- * One reel mid-spin.
- *
- * ============================================================================
- * ONE STRIP PER REEL — NOT ONE PER CELL.
- * ============================================================================
- *
- * The first version put a strip inside each of the fifteen cells: fifteen
- * animated elements holding eighteen SVG icons each, so 270 icons being
- * composited every frame. On anything but a fast machine that is visibly
- * choppy, and it looked wrong as well — three cells scrolling independently do
- * not read as one reel turning.
- *
- * This is five strips of six icons, one per column, absolutely positioned over
- * the whole reel and clipped by it. Thirty icons instead of 270, and the column
- * turns as one piece the way a real reel does.
- *
- * Purely decorative — nothing here is derived from the result. See the comment
- * on `stopped` in the board.
- */
-const BLUR_STRIP = REEL_ICONS.slice(0, 6);
+/** What a machine shows that nobody has played yet. */
+const IDLE = [
+  [3, 0, 4],
+  [6, 1, 2],
+  [7, 8, 5],
+  [2, 1, 3],
+  [4, 0, 6],
+];
 
-function ReelBlur({ reel }: { reel: number }) {
+const LINE_COLORS = ["berry", "sea", "grass", "coral", "sunshine-deep", "sea-deep", "berry-deep", "grass-deep"];
+
+/**
+ * One reel: a strip that rolls down past the window and stops on what the server drew.
+ *
+ * What rolls past in between is made up, and only there to look at.
+ */
+function Reel({
+  symbols,
+  spinId,
+  ms,
+  lit,
+}: {
+  symbols: number[];
+  /** Different for every spin. */
+  spinId: string;
+  ms: number;
+  lit: (row: number) => boolean;
+}) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState({ spinId, symbols, passing: [] as number[], before: symbols });
+
+  if (shown.spinId !== spinId) {
+    const random = () => Math.floor(Math.random() * SYMBOLS.length);
+    setShown({
+      spinId,
+      symbols,
+      passing: Array.from({ length: Math.round(ms / 62) }, random),
+      before: shown.symbols,
+    });
+  }
+
+  // From the top: one that peeks in when the reel overshoots, the result, what rolls past, and
+  // what was there before.
+  const all = [(symbols[0] + 4) % SYMBOLS.length, ...shown.symbols, ...shown.passing, ...shown.before];
+
+  useLayoutEffect(() => {
+    if (shown.passing.length === 0) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const at = (items: number) => `translateY(${(-items / all.length) * 100}%)`;
+    const animation = strip.current!.animate(
+      [
+        { transform: at(all.length - 3), easing: "cubic-bezier(0.3, 0.1, 0.35, 1)" },
+        { transform: at(0.8), offset: 0.88, easing: "ease-in-out" },
+        { transform: at(1) },
+      ],
+      { duration: ms },
+    );
+    return () => animation.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown.spinId]);
+
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
-      {/*
-        HEIGHT MATTERS HERE. The strip is two copies of six symbols = twelve
-        items, and the loop translates it -50% (exactly one copy). For three
-        symbols to fill the reel window, one item must be a third of the
-        window — so the strip is 400% of the window and each item is a twelfth
-        of that. Getting this wrong makes the symbols the wrong size or the
-        loop visibly jump.
-      */}
+    <div className="reel relative aspect-[1/3] overflow-hidden">
       <div
-        className="animate-reel h-[400%] will-change-transform"
-        // A different phase per reel, so the five columns are not in lockstep.
-        style={{ animationDelay: `${reel * -70}ms` }}
+        ref={strip}
+        className="absolute inset-x-0 top-0 will-change-transform"
+        style={{ height: `${(all.length / 3) * 100}%`, transform: `translateY(${(-1 / all.length) * 100}%)` }}
       >
-        {[...BLUR_STRIP, ...BLUR_STRIP].map((name, index) => (
-          <span key={index} className="flex h-[8.3333%] items-center justify-center">
-            <Icon
-              name={name}
-              size={34}
-              className={cn(REEL_TINTS[index % BLUR_STRIP.length], "opacity-60")}
-            />
-          </span>
-        ))}
+        {all.map((symbol, index) => {
+          const row = index - 1;
+          const winning = row >= 0 && row < 3 && lit(row);
+          return (
+            <div
+              key={index}
+              className="relative flex items-center justify-center"
+              style={{ height: `${100 / all.length}%` }}
+            >
+              {winning ? <span className="absolute inset-[4%] animate-pulse-glow rounded-xl bg-sunshine/55 ring-2 ring-sunshine" /> : null}
+              <SlotSymbol symbol={symbol} className={cn("relative w-[74%] drop-shadow-sm", winning && "animate-pop")} />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export function SlotsBoard({ result, busy }: BoardProps) {
+function Bulbs({ count }: { count: number }) {
+  return (
+    <span className="flex justify-between px-1" aria-hidden>
+      {Array.from({ length: count }, (_, index) => (
+        <i
+          key={index}
+          className="animate-bulb h-2 w-2 rounded-full bg-[oklch(0.96_0.1_95)] shadow-[0_0_6px_2px_oklch(0.85_0.15_85/0.8)]"
+          style={{ animationDelay: `${(index % 2) * -0.5}s` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+export function SlotsBoard({ result, revealing }: BoardProps) {
   const detail = result?.detail as
     | {
         grid: number[][];
@@ -127,253 +137,183 @@ export function SlotsBoard({ result, busy }: BoardProps) {
         freeSpins: Spin[];
       }
     | undefined;
+  const free = detail?.freeSpins.length ?? 0;
 
-  /**
-   * The free-spin round is played out server-side in one request, so the client
-   * receives every spin at once. Stepping through them here is what makes a
-   * twenty-spin bonus feel like a bonus rather than a single number appearing.
-   */
-  const [step, setStep] = useState(0);
+  /** 0 is the spin itself, and the free spins come after it. */
+  const [turn, setTurn] = useState({ betId: result?.betId, step: 0, still: true });
+  const current = turn.betId === result?.betId ? turn : { betId: result?.betId, step: 0, still: false };
 
-  useEffect(() => {
-    setStep(0);
-    if (!detail?.freeSpins?.length) return;
-
-    // -1 is the base spin; 0..n-1 are the free spins.
-    const timer = setInterval(() => {
-      setStep((current) => {
-        if (current >= detail.freeSpins.length) {
-          clearInterval(timer);
-          return current;
-        }
-        return current + 1;
-      });
-    }, 900);
-
-    return () => clearInterval(timer);
-  }, [result?.betId]);
-
-  /**
-   * How many reels have stopped, left to right.
-   *
-   * ============================================================================
-   * THE OUTCOME IS ALREADY DECIDED. THIS ONLY CONTROLS WHEN IT IS SHOWN.
-   * ============================================================================
-   *
-   * The grid arrives complete in the bet response — the reels are not deciding
-   * anything as they turn, and it would be dishonest to imply they were. What
-   * the stagger buys is legibility: five columns appearing at once gives the
-   * eye nowhere to start, and a line win that lands on the fifth reel is
-   * invisible if the fifth reel arrived at the same moment as the first.
-   *
-   * It is bounded and self-cancelling, so a fast player clicking straight
-   * through never waits on it: a new spin resets the whole sequence.
-   */
-  const [stopped, setStopped] = useState(5);
-
+  // The server has played all the free spins already. Here they're shown one at a time.
   useEffect(() => {
     if (!result) return;
-
-    setStopped(0);
-    const timers = [0, 1, 2, 3, 4].map((reel) =>
-      setTimeout(() => setStopped(reel + 1), 240 + reel * 150),
-    );
-
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const at = (ms: number, step: number, still: boolean) =>
+      timers.push(setTimeout(() => setTurn({ betId: result.betId, step, still }), ms));
+    at(SLOTS_SPIN_MS, 0, true);
+    const each = slotsFreeSpinMs(free);
+    for (let step = 1; step <= free; step += 1) {
+      const start = SLOTS_SPIN_MS + SLOTS_BONUS_MS + (step - 1) * each;
+      at(start, step, false);
+      at(start + each * 0.62, step, true);
+    }
     return () => timers.forEach(clearTimeout);
-    // `step` is in here so each free spin gets its own turn of the reels
-    // rather than the whole bonus round appearing as a flicker.
-  }, [result?.betId, step]);
+    // `free` belongs to the bet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result?.betId]);
 
-  const showingFree = detail && step > 0 && step <= detail.freeSpins.length;
-  const spin: { grid: number[][]; wins: LineWin[] } | null = detail
-    ? showingFree
-      ? detail.freeSpins[step - 1]
-      : { grid: detail.grid, wins: detail.wins }
-    : null;
+  const { step, still } = current;
+  const spin: Spin | null = detail ? (step > 0 ? detail.freeSpins[step - 1] : detail) : null;
+  const wins = still ? (spin?.wins ?? []) : [];
 
-  const litCells = new Set<string>();
-  for (const win of spin?.wins ?? []) {
-    for (const [reel, row] of win.positions) litCells.add(`${reel}:${row}`);
-  }
-  if (!showingFree) {
-    for (const [reel, row] of detail?.scatterPositions ?? []) litCells.add(`${reel}:${row}`);
-  }
+  const lit = new Set<string>();
+  for (const win of wins) for (const [reel, row] of win.positions) lit.add(`${reel}:${row}`);
+  if (still && step === 0) for (const [reel, row] of detail?.scatterPositions ?? []) lit.add(`${reel}:${row}`);
+
+  const stopAt = (reel: number) =>
+    step > 0
+      ? slotsFreeSpinMs(free) * (0.34 + reel * 0.07)
+      : SLOTS_SPIN_MS - 100 - (4 - reel) * 260;
+
+  const sign =
+    step > 0
+      ? `Free spin ${step} of ${free} · wins tripled`
+      : still && detail?.freeSpinCount
+        ? `${detail.scatterCount} sunsets: ${detail.freeSpinCount} free spins!`
+        : null;
 
   return (
-    <div className="flex h-full flex-col justify-center gap-5">
-      {showingFree ? (
-        <p className="text-center text-sm font-black uppercase tracking-wider text-sunshine-deep animate-pulse-glow">
-          Free spin {step} of {detail?.freeSpins.length} — wins tripled
-        </p>
-      ) : detail?.freeSpinCount ? (
-        <p className="text-center text-sm font-black uppercase tracking-wider text-sunshine-deep">
-          {detail.scatterCount} scatters — {detail.freeSpinCount} free spins!
-        </p>
-      ) : null}
+    <div className="flex flex-col items-center justify-center gap-4 group-data-wide/fit:flex-row group-data-wide/fit:items-center group-data-wide/fit:gap-8">
+      <ArtDefs />
 
-      {/* The cabinet. Five reels of three, with a gradient frame so it reads as
-          a machine rather than a spreadsheet. */}
-      <div className="mx-auto w-full max-w-xl rounded-2xl border-2 border-sunshine/25 bg-gradient-to-b from-sand to-paper p-3">
-        <div className="grid grid-cols-5 gap-1.5">
-          {Array.from({ length: 5 }).map((_, reel) => {
-            const turning = busy || reel >= stopped;
+      <div className="cabinet w-full max-w-[600px] rounded-[2rem] p-3.5 sm:p-4">
+        <div className="rounded-t-3xl rounded-b-lg border-2 border-sunshine bg-[oklch(0.3_0.1_268)] px-3 py-2">
+          <Bulbs count={13} />
+          <p
+            className={cn(
+              "py-1 text-center font-black uppercase tracking-[0.12em] text-sunshine [text-shadow:0_2px_0_oklch(0.4_0.16_26)]",
+              sign ? "animate-pulse-glow text-base leading-9 tracking-wide sm:text-lg sm:leading-9" : "text-2xl sm:text-3xl",
+            )}
+            role="status"
+          >
+            {sign ?? "Sunset Reels"}
+          </p>
+          <Bulbs count={13} />
+        </div>
 
-            return (
-              <div key={reel} className="relative">
-                <div className="grid grid-rows-3 gap-1.5">
-                  {Array.from({ length: 3 }).map((_, row) => {
-                    const symbol = spin?.grid?.[reel]?.[row];
-                    const lit = litCells.has(`${reel}:${row}`);
+        <div className="relative mt-3 grid grid-cols-5 gap-1 rounded-xl bg-[oklch(0.52_0.12_60)] p-1.5 shadow-[inset_0_4px_10px_rgba(0,0,0,0.6)] sm:gap-1.5">
+          {IDLE.map((idle, reel) => (
+            <Reel
+              key={reel}
+              symbols={spin?.grid[reel] ?? idle}
+              spinId={result ? `${result.betId}:${step}` : "idle"}
+              ms={stopAt(reel)}
+              lit={(row) => lit.has(`${reel}:${row}`)}
+            />
+          ))}
+          {wins.length > 0 ? (
+            <svg viewBox="0 0 500 300" preserveAspectRatio="none" className="pointer-events-none absolute inset-1.5" aria-hidden>
+              {wins.map((win, index) => (
+                <polyline
+                  key={win.line}
+                  points={win.positions.map(([reel, row]) => `${reel * 100 + 50},${row * 100 + 50}`).join(" ")}
+                  fill="none"
+                  stroke={`var(--color-${LINE_COLORS[index % LINE_COLORS.length]})`}
+                  strokeWidth="5"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  opacity="0.75"
+                />
+              ))}
+            </svg>
+          ) : null}
+        </div>
 
-                    return (
-                      <div
-                        key={row}
-                        className={cn(
-                          // transition-colors, NOT transition-all. `all`
-                          // animates the transform too, which fights the pop
-                          // keyframes on the same element and makes a win look
-                          // like it is stuttering rather than landing.
-                          "flex aspect-square items-center justify-center rounded-lg border transition-colors",
-                          lit && !turning
-                            ? "animate-pop border-sunshine bg-sunshine/20"
-                            : "border-line/60 bg-sand/60",
-                        )}
-                        style={
-                          lit && !turning
-                            ? { animationDelay: `${(reel * 3 + row) * 40}ms` }
-                            : undefined
-                        }
-                      >
-                        {/* Hidden rather than unmounted while the reel turns,
-                            so stopping does not reflow the column. */}
-                        <span className={turning ? "invisible" : undefined}>
-                          {symbol === undefined ? (
-                            <Icon name="question" size={30} className="opacity-25" />
-                          ) : (
-                            <Icon
-                              name={REEL_ICONS[symbol]}
-                              size={34}
-                              className={REEL_TINTS[symbol]}
-                            />
-                          )}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {turning ? <ReelBlur reel={reel} /> : null}
-              </div>
-            );
-          })}
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-[oklch(0.17_0.03_268)] px-4 py-2 shadow-[inset_0_2px_6px_black]">
+          <span className="min-w-0 truncate text-xs font-bold text-sunshine/80">
+            {wins.length > 0
+              ? wins.length === 1
+                ? `Line ${wins[0].line + 1}: ${wins[0].count} × ${SYMBOLS[wins[0].symbol].label}`
+                : `${wins.length} lines`
+              : result && still && !revealing
+                ? "Spin again"
+                : result
+                  ? "Good luck"
+                  : `${LINES} lines, pull the lever`}
+          </span>
+          <span className="tnum whitespace-nowrap text-xl font-black text-sunshine [text-shadow:0_0_10px_oklch(0.8_0.15_76/0.6)]">
+            {(result && !revealing ? result.multiplier : wins.reduce((sum, win) => sum + win.multiplier, 0)).toFixed(2)}×
+          </span>
         </div>
       </div>
 
-      {spin && spin.wins.length > 0 ? (
-        <div className="mx-auto flex w-full max-w-xl flex-wrap justify-center gap-1">
-          {spin.wins.slice(0, 8).map((win, index) => (
-            <span
-              key={index}
-              className="tnum rounded-md bg-grass/12 px-2 py-0.5 text-[10px] font-bold text-grass"
-            >
-              line {win.line + 1}: {win.count}×
-              <Icon name={REEL_ICONS[win.symbol]} size={12} className="mx-0.5 inline align-[-2px]" />
-              · {win.multiplier.toFixed(2)}×
-            </span>
-          ))}
-          {spin.wins.length > 8 ? (
-            <span className="rounded-md bg-mist px-2 py-0.5 text-[10px] font-bold text-ink-soft">
-              +{spin.wins.length - 8} more
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {result ? (
-        <p className="text-center">
-          <Multiplier value={result.multiplier} className="text-2xl" />
-        </p>
-      ) : null}
-
-      {/* --------------------------------------------------------- paytable */}
-      {/*
-        WHAT PAYS WHAT, ON THE MACHINE.
-
-        A slot whose paytable is hidden behind a menu is asking you to gamble on
-        rules you have not read. Every value here is the real per-line figure
-        from src/server/games/slots.ts divided by the 20 lines, so it is the
-        multiple of YOUR STAKE — which is the number that actually matters and
-        the one slot machines are worst at showing.
-
-        Ordered richest first, so "good" and "bad" is the reading order.
-      */}
-      <details className="mx-auto w-full max-w-xl" open={!result}>
+      <div className="hidden w-[350px] group-data-wide/fit:block">
+        <Paytable />
+      </div>
+      <details className="w-full max-w-[600px] group-data-wide/fit:hidden">
         <summary className="cursor-pointer text-center text-[11px] font-black uppercase tracking-wider text-ink-faint">
           Paytable
         </summary>
+        <div className="mt-2">
+          <Paytable />
+        </div>
+      </details>
+    </div>
+  );
+}
 
-        <div className="mt-2 overflow-hidden rounded-xl border-2 border-line">
-          <div className="grid grid-cols-[1fr_repeat(3,3.5rem)] items-center gap-1 border-b-2 border-line bg-mist px-2 py-1.5 text-[10px] font-black uppercase tracking-wide text-ink-faint">
-            <span>Symbol</span>
-            <span className="text-right">3</span>
-            <span className="text-right">4</span>
-            <span className="text-right">5</span>
-          </div>
-
-          {PAYTABLE.map((row) => (
-            <div
-              key={row.key}
-              className={cn(
-                "grid grid-cols-[1fr_repeat(3,3.5rem)] items-center gap-1 border-b border-line/60 px-2 py-1 last:border-0",
-                row.key === "wild" || row.key === "scatter" ? "bg-sunshine-wash" : "",
-              )}
-            >
-              <span className="flex items-center gap-2 text-xs font-bold text-ink">
-                <Icon
-                  name={REEL_ICONS[row.index]}
-                  size={18}
-                  className={REEL_TINTS[row.index]}
-                />
-                {row.label}
-              </span>
-
-              {[2, 3, 4].map((count) => {
-                const pays = row.pays[count] / LINES_SHOWN;
-                return (
-                  <span
-                    key={count}
-                    className={cn(
-                      "tnum text-right text-[11px] font-bold",
-                      pays === 0
-                        ? "text-ink-faint/40"
-                        : pays >= 10
-                          ? "text-sunshine-deep"
-                          : pays >= 1
-                            ? "text-grass"
-                            : "text-ink-soft",
-                    )}
-                  >
-                    {pays === 0 ? "-" : `${pays >= 1 ? pays.toFixed(0) : pays.toFixed(2)}x`}
-                  </span>
-                );
-              })}
-            </div>
-          ))}
+/** Multiples of the whole stake, which is the number that matters and the one most machines hide. */
+function Paytable() {
+  return (
+    <div>
+      <div className="overflow-hidden rounded-xl border-2 border-line">
+        <div className="grid grid-cols-[1fr_repeat(3,3.2rem)] items-center gap-1 border-b-2 border-line bg-mist px-2 py-1.5 text-[10px] font-black uppercase tracking-wide text-ink-faint">
+          <span>Symbol</span>
+          <span className="text-right">3</span>
+          <span className="text-right">4</span>
+          <span className="text-right">5</span>
         </div>
 
-        <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
-          Multiples of your whole stake, on one payline. Left to right from reel one only. Grapes
-          and lemons need four to pay at all — three of them is not a win, and a machine that paid
-          for it would just be handing back less than you staked. Three scatters anywhere start the
-          free spins, where every win is tripled.
-        </p>
-      </details>
+        {PAYTABLE.map((row) => (
+          <div
+            key={row.key}
+            className={cn(
+              "grid grid-cols-[1fr_repeat(3,3.2rem)] items-center gap-1 border-b border-line/60 px-2 py-0.5 last:border-0",
+              row.key === "wild" || row.key === "scatter" ? "bg-sunshine-wash" : "",
+            )}
+          >
+            <span className="flex items-center gap-2 text-xs font-bold text-ink">
+              <SlotSymbol symbol={row.index} className="h-7 w-7 shrink-0" />
+              {row.label}
+            </span>
 
-      {!result ? (
-        <p className="text-center text-xs text-ink-faint">
-          Five reels, twenty lines. Pull the lever to spin.
-        </p>
-      ) : null}
+            {[2, 3, 4].map((count) => {
+              const pays = row.pays[count] / LINES;
+              return (
+                <span
+                  key={count}
+                  className={cn(
+                    "tnum text-right text-[11px] font-bold",
+                    pays === 0
+                      ? "text-ink-faint/40"
+                      : pays >= 10
+                        ? "text-sunshine-deep"
+                        : pays >= 1
+                          ? "text-grass"
+                          : "text-ink-soft",
+                  )}
+                >
+                  {pays === 0 ? "-" : `${pays >= 1 ? pays.toFixed(0) : pays.toFixed(2)}×`}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
+        Multiples of your whole stake, for one line. Lines pay from the first reel to the right. Three sunsets
+        anywhere start the free spins, where every win is tripled.
+      </p>
     </div>
   );
 }

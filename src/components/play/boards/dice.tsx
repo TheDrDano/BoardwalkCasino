@@ -180,7 +180,7 @@ export function DiceBoard({ result, revealing, input, setInput, busy }: BoardPro
 /** From above, on the player's side, and a little to the left. */
 const LIGHT = [-0.36, 0.28, 0.89];
 
-function drawDice(ctx: CanvasRenderingContext2D, poses: Pose[], unit: number) {
+export function drawDice(ctx: CanvasRenderingContext2D, poses: Pose[], unit: number) {
   const px = (x: number) => x * unit;
   const py = (y: number, z: number) => (0.75 + y * COS - z * SIN) * unit;
   const paints = [color("coral"), color("sunshine"), color("sea"), color("grass")];

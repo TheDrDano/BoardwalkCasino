@@ -255,7 +255,6 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                 key={cardKey(index, card)}
                 card={card}
                 dealt
-                className="felt-piece"
                 style={{ animationDelay: dealDelay(index) }}
               />
             ))}
@@ -265,7 +264,7 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                 instead of mounting one — the reveal did not animate and the
                 cards beside it twitched as the row re-centred. */}
             {state?.holeHidden && state.dealer.length > 0 ? (
-              <PlayingCard key="hole" card={0} hidden dealt className="felt-piece" />
+              <PlayingCard key="hole" card={0} hidden dealt />
             ) : null}
             {!state?.dealer.length ? (
               <>
@@ -377,7 +376,7 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                   ) : seat.bet > 0 ? (
                     <ChipStack
                       credits={seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet}
-                      size={16}
+                      size={30}
                     />
                   ) : null}
                 </div>

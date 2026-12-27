@@ -5,6 +5,7 @@ import { Icon } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BOARDS } from "@/components/play/boards";
+import { Celebrate } from "@/components/play/celebrate";
 import { Fit, type Size } from "@/components/play/fit";
 import { Lever } from "@/components/play/lever";
 import { useRealtime } from "@/components/realtime-provider";
@@ -34,6 +35,15 @@ export const ROULETTE_SPIN_MS = 6_500;
 /** From the throw until the last die lies still. */
 export const DICE_MS = 2_700;
 /** From letting go of the ball until it's in a slot. */
+/** From lighting the fuse until the bang. */
+export const LIMBO_MS = 1_500;
+/** From the toss until the coin lies still. */
+export const COIN_MS = 1_500;
+/** One pull of the lever, and the pause before any free spins. */
+export const SLOTS_SPIN_MS = 2_050;
+export const SLOTS_BONUS_MS = 1_100;
+/** A long bonus goes faster, so it never takes much more than fifteen seconds. */
+export const slotsFreeSpinMs = (count: number) => Math.max(900, Math.min(1_900, 15_000 / Math.max(1, count)));
 export const plinkoMs = (rows: number) => 900 + rows * 210;
 /** Time between cards when a hand is dealt or the dealer plays out. */
 export const CARD_MS = 420;
@@ -42,8 +52,7 @@ export const CARD_MS = 420;
  * How long the board needs to show a result, in milliseconds.
  *
  * Until then the balance, the banner and the winning number stay hidden, so the page never
- * gives away what the ball or the next card is about to show. Limbo has nothing to watch and
- * settles at once.
+ * gives away what the ball or the next card is about to show.
  *
  * This is for feel only. The token bucket in src/server/play.ts is the real rate limit.
  */
@@ -57,8 +66,15 @@ function revealMs(game: string, detail: Record<string, unknown>): number {
       return CARD_MS * cards("dealer");
     case "baccarat":
       return CARD_MS * (cards("player") + cards("banker") + 1);
-    case "slots":
-      return 1_400;
+    case "slots": {
+      const free = (detail.freeSpins as unknown[]).length;
+      return SLOTS_SPIN_MS + (free > 0 ? SLOTS_BONUS_MS + free * slotsFreeSpinMs(free) : 0);
+    }
+    case "limbo":
+      return LIMBO_MS;
+    // Cashing out needs no toss.
+    case "coinflip":
+      return detail.busted ? COIN_MS + 150 : 0;
     case "plinko":
       return plinkoMs(detail.rows as number);
     case "dice":
@@ -80,7 +96,7 @@ const LAYOUT_TOTAL: Partial<Record<string, (input: Record<string, unknown>) => n
 };
 
 /**
- * The size of each board, for making it larger. Dice and Plinko aren't here: they draw
+ * The size of each board, for making it larger. Dice, Plinko and Limbo aren't here: they draw
  * themselves to whatever size they get.
  */
 const SIZES: Partial<Record<string, Size[]>> = {
@@ -96,9 +112,11 @@ const SIZES: Partial<Record<string, Size[]>> = {
     { width: 420, height: 540 },
     { width: 730, height: 400, wide: true },
   ],
-  slots: [{ width: 600, height: 480 }],
-  limbo: [{ width: 460, height: 340 }],
-  coinflip: [{ width: 460, height: 400 }],
+  slots: [
+    { width: 600, height: 560 },
+    { width: 990, height: 545, wide: true },
+  ],
+  coinflip: [{ width: 520, height: 500 }],
 };
 
 export type Fairness = { serverSeedHash: string; clientSeed: string; nonce: number };
@@ -455,8 +473,15 @@ export function SoloGame({
         </Panel>
 
         {/* ---------------------------------------------------------- board */}
-        <Panel className="flex min-h-[420px] flex-col p-4 sm:p-5 lg:min-h-[max(520px,calc(100dvh-8.5rem))]">
+        <Panel className="relative flex min-h-[420px] flex-col p-4 sm:p-5 lg:min-h-[max(520px,calc(100dvh-8.5rem))]">
           {sizes ? <Fit sizes={sizes}>{board}</Fit> : board}
+          <Celebrate
+            win={
+              result && !revealing && result.profit > 0
+                ? { id: result.betId, multiplier: result.multiplier, profit: result.profit }
+                : null
+            }
+          />
         </Panel>
       </div>
     </div>

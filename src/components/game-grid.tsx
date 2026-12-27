@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-import { Icon } from "@/components/icons";
-
+import { ArtDefs } from "@/components/play/art";
+import { GamePicture } from "@/components/play/pictures";
 import { gameHref, type GameMeta } from "@/lib/games";
 import { cn } from "@/lib/utils";
 
@@ -18,48 +18,34 @@ export function GameGrid({ games, disabled = [] }: { games: GameMeta[]; disabled
   const off = new Set(disabled);
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <div
+      className={cn(
+        "grid grid-cols-2 gap-3 sm:grid-cols-3",
+        games.length % 4 === 0 ? "sm:grid-cols-2 lg:grid-cols-4" : "xl:grid-cols-6",
+      )}
+    >
+      <ArtDefs />
       {games.map((game) => {
         const isOff = off.has(game.key);
 
         const tile = (
           <div
             className={cn(
-              "group relative h-full overflow-hidden rounded-card border border-line bg-paper p-4",
-              "transition-all",
+              "group relative flex h-full flex-col overflow-hidden rounded-card border-2 border-line bg-paper transition-all",
               isOff
                 ? "opacity-45 saturate-0"
-                : "hover:-translate-y-0.5 hover:border-line-strong hover:shadow-xl hover:shadow-black/40",
+                : "hover:-translate-y-1 hover:border-line-strong hover:shadow-xl hover:shadow-black/25",
             )}
           >
-            <div
-              className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full opacity-25 blur-2xl transition-opacity group-hover:opacity-45"
-              style={{
-                background: `radial-gradient(circle, ${game.gradient[0]}, transparent 70%)`,
-              }}
-            />
+            <GamePicture game={game.key} />
+            {game.kind === "live" ? (
+              <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-berry px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white shadow">
+                <span className="h-1 w-1 animate-pulse-glow rounded-full bg-white" />
+                Live
+              </span>
+            ) : null}
 
-            <div className="relative flex h-full flex-col">
-              <div className="mb-3 flex items-start justify-between">
-                <span
-                  className="flex h-11 w-11 items-center justify-center rounded-xl text-2xl"
-                  style={{
-                    background: `linear-gradient(140deg, ${game.gradient[0]}33, ${game.gradient[1]}22)`,
-                    border: `1px solid ${game.gradient[0]}44`,
-                  }}
-                >
-                  <Icon name={game.icon} size={24} />
-
-                </span>
-
-                {game.kind === "live" ? (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-berry/40 bg-berry/12 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-berry">
-                    <span className="h-1 w-1 animate-pulse-glow rounded-full bg-berry" />
-                    Live
-                  </span>
-                ) : null}
-              </div>
-
+            <div className="flex flex-1 flex-col p-3.5">
               <h3 className="text-base font-black leading-tight text-ink">{game.name}</h3>
               <p className="mt-1 flex-1 text-xs leading-snug text-ink-faint">{game.tagline}</p>
 

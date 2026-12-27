@@ -2,10 +2,19 @@
 
 import { useEffect } from "react";
 
+import { ArtDefs, Gem, SeaMine } from "@/components/play/art";
 import type { BoardProps } from "@/components/play/solo-game";
-import { Icon } from "@/components/icons";
 import { Button, Multiplier } from "@/components/ui";
 import { cn } from "@/lib/utils";
+
+/** A beach to dig up: gems under some of the sand, and sea mines under the rest. */
+
+/** Loose sand that flies off when a hole is dug. */
+const GRAINS = Array.from({ length: 10 }, (_, index) => {
+  const angle = (index / 10) * Math.PI * 2 + 0.3;
+  const far = 46 + (index % 3) * 14;
+  return { x: Math.cos(angle) * far, y: Math.sin(angle) * far - 16, size: 5 + (index % 4) * 1.5 };
+});
 
 export function MinesBoard({ result, round, input, setInput, busy, act }: BoardProps) {
   const mines = (input.mines as number) ?? 3;
@@ -20,51 +29,78 @@ export function MinesBoard({ result, round, input, setInput, busy, act }: BoardP
 
   // Once the round settles the layout is on the result; while it is open only
   // the revealed tiles are known to the client.
-  const revealed = state?.revealed ?? ((result?.detail.revealed as number[]) ?? []);
-  const positions =
-    state?.minePositions ?? ((result?.detail.minePositions as number[] | undefined) ?? null);
-  const bustTile = result?.detail.bustTile as number | undefined;
+  const revealed = state?.revealed ?? (result?.detail.revealed as number[]) ?? [];
+  const positions = state?.minePositions ?? (result?.detail.minePositions as number[] | undefined) ?? null;
+  const bustTile = round ? undefined : (result?.detail.bustTile as number | undefined);
 
   const open = Boolean(round);
 
   return (
     <div className="flex flex-col items-center justify-center gap-6 group-data-wide/fit:flex-row group-data-wide/fit:gap-10">
-      <div className="grid w-full max-w-[380px] grid-cols-5 gap-2">
-        {Array.from({ length: 25 }).map((_, tile) => {
-          const isRevealed = revealed.includes(tile);
-          const isMine = positions?.includes(tile) ?? false;
-          const isBust = bustTile === tile;
+      <ArtDefs />
+      <div
+        // Everything shakes when one goes off.
+        key={bustTile === undefined ? "calm" : result?.betId}
+        className={cn("beach w-full max-w-[410px] rounded-3xl p-3.5", bustTile !== undefined && "animate-quake")}
+      >
+        <div className="grid grid-cols-5 gap-2">
+          {Array.from({ length: 25 }).map((_, tile) => {
+            const isMine = positions?.includes(tile) ?? false;
+            const isBust = bustTile === tile;
+            const gem = revealed.includes(tile) && !isMine;
+            const dug = gem || isMine;
 
-          return (
-            <button
-              key={tile}
-              type="button"
-              disabled={!open || busy || isRevealed}
-              onClick={() => act({ action: "reveal", tile })}
-              className={cn(
-                "flex aspect-square items-center justify-center rounded-xl border text-2xl transition-all",
-                isBust
-                  ? "animate-pop border-berry bg-berry/25"
-                  : isRevealed && !isMine
-                    ? "animate-pop border-grass/50 bg-grass/15"
-                    : isMine
-                      ? "border-berry/40 bg-berry/10 opacity-70"
-                      : open
-                        ? "border-line bg-mist hover:border-sea/50 hover:bg-mist"
-                        : "border-line/50 bg-sand/40",
-                !open && !isRevealed && "opacity-60",
-              )}
-            >
-              {isBust ? (
-                <Icon name="burst" size={26} className="text-berry" />
-              ) : isRevealed && !isMine ? (
-                <Icon name="gem" size={24} className="text-sea" />
-              ) : isMine ? (
-                <Icon name="bomb" size={24} className="text-berry/70" />
-              ) : null}
-            </button>
-          );
-        })}
+            return (
+              <button
+                key={tile}
+                type="button"
+                disabled={!open || busy || dug}
+                onClick={() => act({ action: "reveal", tile })}
+                aria-label={gem ? "Gem" : isMine ? "Mine" : `Dig at ${tile + 1}`}
+                className={cn(
+                  "relative aspect-square rounded-xl",
+                  dug ? "sand-hole" : "sand-heap",
+                  !dug && open && "enabled:cursor-pointer enabled:hover:-translate-y-0.5 enabled:hover:brightness-108 enabled:active:translate-y-0.5",
+                  !dug && !open && "brightness-95",
+                  isBust && "z-10",
+                )}
+              >
+                {gem || isBust ? (
+                  <span className="pointer-events-none absolute inset-0" aria-hidden>
+                    {GRAINS.map((grain, index) => (
+                      <i
+                        key={index}
+                        className="animate-grain absolute left-1/2 top-1/2 rounded-full"
+                        style={{
+                          width: grain.size,
+                          height: grain.size,
+                          background: isBust ? "oklch(0.75 0.18 55)" : "oklch(0.84 0.07 80)",
+                          ["--gx" as string]: `${grain.x * (isBust ? 1.8 : 1)}px`,
+                          ["--gy" as string]: `${grain.y * (isBust ? 1.8 : 1)}px`,
+                        }}
+                      />
+                    ))}
+                  </span>
+                ) : null}
+                {isBust ? <span className="animate-blast pointer-events-none absolute inset-0 rounded-full" aria-hidden /> : null}
+                {dug ? (
+                  <svg
+                    viewBox="0 0 100 100"
+                    className={cn(
+                      "absolute inset-[14%] drop-shadow-md",
+                      gem || isBust ? "animate-pop" : "animate-rise",
+                      // Mines you didn't step on are only there to see what was where.
+                      isMine && !isBust && "opacity-75",
+                    )}
+                    aria-hidden
+                  >
+                    {gem ? <Gem /> : <SeaMine />}
+                  </svg>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {open ? (

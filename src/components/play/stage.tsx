@@ -19,6 +19,8 @@ export function usePlayback(
 ) {
   const latest = useRef(frame);
   latest.current = frame;
+  const newest = useRef(id);
+  newest.current = id;
 
   useEffect(() => {
     if (id === undefined) return;
@@ -28,6 +30,8 @@ export function usePlayback(
     }
     const started = performance.now();
     let request = requestAnimationFrame(function next() {
+      // The page can already be drawing the next bet, with this effect not stopped yet.
+      if (newest.current !== id) return;
       const elapsed = performance.now() - started;
       latest.current(Math.min(elapsed, ms));
       if (elapsed < ms) request = requestAnimationFrame(next);

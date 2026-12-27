@@ -150,8 +150,9 @@ export function RouletteWheel({
               <path d={slicePath(index, RING, HUB)} fill={fill} />
               <path d={slicePath(index, RING, HUB)} fill="rgba(0,0,0,.3)" stroke="var(--color-sunshine)" strokeWidth="0.9" />
               <text
-                x={x}
-                y={y}
+                // Rounded, or the page and the browser disagree on the last digit.
+                x={f(x)}
+                y={f(y)}
                 fill="white"
                 fontSize="9.2"
                 fontWeight="800"

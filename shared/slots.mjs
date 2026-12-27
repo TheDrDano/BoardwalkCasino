@@ -45,7 +45,7 @@ export const SYMBOLS = [
   { key: "lemon", label: "Lemon", pays: [0, 0, 0, 28, 115] },
   { key: "grape", label: "Grapes", pays: [0, 0, 0, 22, 88] },
   { key: "wild", label: "Wild", pays: [0, 0, 72, 600, 4800] },
-  { key: "scatter", label: "Scatter", pays: [0, 0, 2, 5, 20] },
+  { key: "scatter", label: "Sunset", pays: [0, 0, 2, 5, 20] },
 ];
 
 export const WILD = 7;

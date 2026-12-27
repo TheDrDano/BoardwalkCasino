@@ -6,7 +6,8 @@ import { DiceBoard } from "./dice";
 import { MinesBoard } from "./mines";
 import { PlinkoBoard } from "./plinko";
 import { RideTheBusBoard } from "./ride-the-bus";
-import { CoinflipBoard, LimboBoard } from "./simple";
+import { CoinflipBoard } from "./coinflip";
+import { LimboBoard } from "./limbo";
 import { SlotsBoard } from "./slots";
 import { RouletteBoard } from "./table";
 

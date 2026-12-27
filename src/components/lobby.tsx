@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { GameGrid } from "@/components/game-grid";
 import { Icon } from "@/components/icons";
+import { PierScene } from "@/components/play/pictures";
 import { useSession } from "@/components/session";
 import { Avatar, Chips, Multiplier, Panel } from "@/components/ui";
 import { CATEGORY_LABELS, GAMES, GAMES_BY_KEY, type GameCategory } from "@/lib/games";
@@ -18,10 +19,14 @@ type LobbyData = {
   today: { bets: number; wagered: number; paid: number; players: number };
 };
 
-const ORDER: GameCategory[] = ["live", "originals", "table", "slots", "instant"];
-const BY_CATEGORY = ORDER.map((category) => ({
-  category,
-  games: GAMES.filter((game) => game.category === category).sort((a, b) => a.sortOrder - b.sortOrder),
+const ROWS: Array<{ label: string; categories: GameCategory[] }> = [
+  { label: CATEGORY_LABELS.live, categories: ["live"] },
+  { label: CATEGORY_LABELS.originals, categories: ["originals"] },
+  { label: "Tables and machines", categories: ["table", "slots", "instant"] },
+];
+const BY_ROW = ROWS.map(({ label, categories }) => ({
+  label,
+  games: GAMES.filter((game) => categories.includes(game.category)).sort((a, b) => a.sortOrder - b.sortOrder),
 }));
 const LIVE = GAMES.filter((game) => game.kind === "live").length;
 
@@ -35,22 +40,21 @@ export function Lobby() {
   return (
     <div className="mx-auto max-w-[1800px] px-3 py-6 sm:px-5">
       {/* ------------------------------------------------------------- hero */}
-      <section className="panel relative mb-8 overflow-hidden p-6 sm:p-10">
-        <div
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full blur-3xl"
-          style={{ background: "radial-gradient(circle, oklch(0.80 0.15 76 / 0.55), transparent 70%)" }}
-        />
+      <section className="relative mb-8 overflow-hidden rounded-3xl bg-ink p-6 pb-28 text-white shadow-lg sm:p-10 sm:pb-36">
+        <PierScene />
+        {/* The words have to stay easy to read over the lights. */}
+        <div className="absolute inset-0 max-sm:bg-[rgba(15,10,40,.35)] bg-linear-to-r from-[rgba(15,10,40,.72)] via-[rgba(15,10,40,.3)] via-45% to-transparent" />
         <div className="relative max-w-2xl">
           <p className="mb-2 inline-flex items-center gap-2 rounded-full border-2 border-coral/30 bg-coral-wash px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-coral-deep">
             <Icon name="ticket" size={14} />
             Free tokens · no deposits · no cash out
           </p>
-          <h1 className="sign-text text-4xl font-black leading-[1.05] tracking-tight text-ink sm:text-6xl">
+          <h1 className="text-4xl font-black leading-[1.05] tracking-tight [text-shadow:0_3px_0_rgba(0,0,0,.35)] sm:text-6xl">
             {GAMES.length} games
             <br />
             <span className="text-coral">on the pier.</span>
           </h1>
-          <p className="mt-4 max-w-lg text-sm leading-relaxed text-ink-soft">
+          <p className="mt-4 max-w-lg text-sm leading-relaxed text-white/90">
             {LIVE} of them live, against other players. Everything is played with free tokens:
             nothing costs money, and nothing pays out money.
           </p>
@@ -219,10 +223,10 @@ export function Lobby() {
       ) : null}
 
       {/* ------------------------------------------------------------ games */}
-      {BY_CATEGORY.map(({ category, games }) => (
-        <section key={category} className="mb-8">
+      {BY_ROW.map(({ label, games }) => (
+        <section key={label} className="mb-8">
           <h2 className="mb-3 text-sm font-black uppercase tracking-wider text-ink-faint">
-            {CATEGORY_LABELS[category]}
+            {label}
           </h2>
           <GameGrid games={games} disabled={data?.closed ?? []} />
         </section>

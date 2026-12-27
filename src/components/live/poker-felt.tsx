@@ -214,14 +214,13 @@ export function PokerFelt({
                 key={cardKey(i, board[i] ?? null)}
                 card={board[i] ?? null}
                 dealt={board[i] !== undefined}
-                className={board[i] !== undefined ? "felt-piece" : undefined}
               />
             ))}
           </div>
 
           {pot > 0 ? (
             <span className="felt-piece flex items-center gap-2 rounded-full border-2 border-sunshine/50 bg-black/35 px-3 py-1 backdrop-blur-[2px]">
-              <ChipStack credits={pot} showAmount={false} size={16} />
+              <ChipStack credits={pot} showAmount={false} size={26} />
               <span className="tnum text-sm font-black text-white">
                 <Chips credits={pot} compact />
               </span>
@@ -248,7 +247,7 @@ export function PokerFelt({
                   className="absolute -translate-x-1/2 -translate-y-1/2"
                   style={{ left: `${50 + (left - 50) * 0.56}%`, top: `${50 + (top - 50) * 0.5}%` }}
                 >
-                  <ChipStack credits={seat.bet} size={18} amountClassName="text-white" />
+                  <ChipStack credits={seat.bet} size={30} amountClassName="text-white" />
                 </span>
               ) : null}
             </div>
@@ -281,7 +280,7 @@ export function PokerFelt({
           {seats.map((seat, index) => (
             <div key={index} className="flex items-center gap-2">
               {renderSeat(seat, index)}
-              {seat && seat.bet > 0 ? <ChipStack credits={seat.bet} size={16} /> : null}
+              {seat && seat.bet > 0 ? <ChipStack credits={seat.bet} size={26} /> : null}
             </div>
           ))}
         </div>

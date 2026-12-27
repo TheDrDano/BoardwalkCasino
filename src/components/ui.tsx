@@ -364,14 +364,11 @@ export function dealDelay(index: number, opening = 2): string | undefined {
 }
 
 /**
- * A playing card.
+ * A playing card: the drawing is in cards/face.tsx, and this is the frame around it, the empty
+ * place and the way it moves.
  *
- * The face itself lives in src/components/cards/face.tsx — this is the frame
- * around it: size, border, shadow, the deal animation and the empty slot. Suit
- * pips are DRAWN, never typed: the Unicode suit characters are the obvious
- * choice and the wrong one, because many platforms give U+2665 and U+2666 emoji
- * presentation, so half the deck would render as glossy red emoji at a
- * different size and baseline from the spades and clubs beside them.
+ * A dealt card flies in from the shoe with its back up and turns over on the way. `turned` does
+ * only that last part, for a card that was already lying there.
  */
 export function PlayingCard({
   card,
@@ -379,14 +376,16 @@ export function PlayingCard({
   size = "md",
   className,
   dealt,
+  turned,
   style,
 }: {
-  /** 0..51, or null for an empty slot. */
+  /** 0..51, or null for an empty place. */
   card: number | null;
   hidden?: boolean;
   size?: CardSize;
   className?: string;
   dealt?: boolean;
+  turned?: boolean;
   /** For staggering a deal — see the animationDelay at the call sites. */
   style?: CSSProperties;
 }) {
@@ -394,7 +393,8 @@ export function PlayingCard({
     return (
       <div
         className={cn(
-          "rounded-lg border border-dashed border-line/60 bg-sand/30",
+          "rounded-lg border-2 border-dashed border-line/60 bg-sand/30",
+          "group-data-felt/felt:border-white/25 group-data-felt/felt:bg-black/12",
           CARD_SIZES[size],
           className,
         )}
@@ -402,17 +402,38 @@ export function PlayingCard({
     );
   }
 
+  const side = "absolute inset-0 overflow-hidden rounded-[inherit] border border-black/25 bg-paper backface-hidden";
+  const turning = !hidden && (dealt || turned);
   return (
     <div
-      className={cn(
-        "overflow-hidden rounded-lg border border-black/20 bg-paper shadow-md",
-        CARD_SIZES[size],
-        dealt && "animate-deal",
-        className,
-      )}
+      className={cn("relative rounded-lg perspective-[700px]", CARD_SIZES[size], dealt && "animate-deal", className)}
       style={style}
     >
-      {hidden ? <CardBack size={size} /> : <CardFace card={card} size={size} />}
+      <div
+        className={cn("absolute inset-0 rounded-[inherit] shadow-card transform-3d", turning && "animate-turn")}
+        style={style?.animationDelay ? { animationDelay: style.animationDelay } : undefined}
+      >
+        <div className={side}>{hidden ? <CardBack /> : <CardFace card={card} size={size} />}</div>
+        {turning ? (
+          <div className={cn(side, "rotate-y-180")} aria-hidden>
+            <CardBack />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** A table: a padded rail with cloth in it. Everything on it is a light colour. */
+export function Felt({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div className="felt-rail flex min-h-0 flex-1 rounded-[1.75rem] p-2">
+      <div className="felt-surface relative flex min-w-0 flex-1 overflow-hidden rounded-[1.3rem]">
+        <div className="felt-nap pointer-events-none absolute inset-0" />
+        <div data-felt className={cn("group/felt relative flex min-w-0 flex-1 flex-col text-white", className)}>
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

@@ -3,10 +3,11 @@
 import Link from "next/link";
 
 import { Icon } from "@/components/icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
 import { Avatar, Badge, Button, Chips, Multiplier, Panel, StakeInput } from "@/components/ui";
+import { CrashSky } from "@/components/live/crash-sky";
 import { TableChat } from "@/components/live/table-chat";
 import { parseChips } from "@shared/chips.mjs";
 import { cn } from "@/lib/utils";
@@ -18,14 +19,12 @@ import { cn } from "@/lib/utils";
  * THE MULTIPLIER ON SCREEN IS THE SERVER'S, NOT A LOCAL TIMER.
  * ============================================================================
  *
- * It would be smoother to start a requestAnimationFrame loop on `crash:start`
- * and compute the curve locally at 60fps. It would also drift: a tab throttled
- * in the background, a slow frame, a clock that is a few hundred milliseconds
- * off, and the number the player sees is not the number they are paid at. At
- * 8x, a 200ms drift is nearly 0.1x.
+ * It would be smoother to compute it locally at 60fps. It would also drift: a tab throttled in
+ * the background, a slow frame or a clock that is off, and the number the player sees is not the
+ * number they are paid at. At 8x, a 200ms drift is nearly 0.1x.
  *
- * So the server ticks at 20Hz and this renders whatever arrived last. The
- * animation is the data.
+ * So the server ticks at 20Hz and the number is whatever arrived last. Only the picture behind
+ * it (crash-sky.tsx) moves smoothly from one tick to the next.
  */
 
 type Player = {
@@ -95,9 +94,6 @@ export function CrashGame({
   const { me } = useRealtime();
   const myBet = players.find((player) => player.userId === me?.id) ?? null;
 
-  /** Peak multiplier this round, so the curve can be scaled to fit. */
-  const peakRef = useRef(1);
-
   useChannel("crash", (message: Message) => {
     switch (message.t) {
       case "crash:state":
@@ -112,21 +108,18 @@ export function CrashGame({
           seed: (message.serverSeed as string) ?? null,
           clientSeed: (message.clientSeed as string) ?? null,
         });
-        peakRef.current = Math.max(1, (message.multiplier as number) ?? 1);
         break;
 
       case "crash:start":
         setPhase("running");
         setCrashPoint(null);
         setMultiplier(1);
-        peakRef.current = 1;
         setPlayers((message.players as Player[]) ?? []);
         break;
 
       case "crash:tick": {
         const value = message.multiplier as number;
         setMultiplier(value);
-        peakRef.current = Math.max(peakRef.current, value);
         break;
       }
 
@@ -226,23 +219,9 @@ export function CrashGame({
     send({ t: "crash:cashout" });
   }, [send]);
 
-  // The curve. Sampled from the multiplier rather than from a formula, so a
-  // dropped tick shows as a flat segment — which is honest about what happened.
-  const curve = useMemo(() => {
-    const points: string[] = [];
-    const steps = 60;
-    const peak = Math.max(1.2, multiplier);
-
-    for (let i = 0; i <= steps; i += 1) {
-      const t = i / steps;
-      const value = 1 + (multiplier - 1) * t * t;
-      const x = t * 100;
-      const y = 100 - ((value - 1) / (peak - 1 || 1)) * 92;
-      points.push(`${x},${Math.max(4, y)}`);
-    }
-
-    return points.join(" ");
-  }, [multiplier]);
+  const marks = players
+    .filter((player) => player.cashedAt !== null)
+    .map((player) => ({ name: player.username, at: player.cashedAt!, mine: player.userId === me?.id }));
 
   return (
     <div className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5">
@@ -404,55 +383,36 @@ export function CrashGame({
         <div className="space-y-4">
           <Panel className="relative overflow-hidden p-0">
             <div className="relative h-[300px] sm:h-[max(420px,calc(100dvh-25rem))]">
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
-                <defs>
-                  <linearGradient id="crash-fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--color-coral)" stopOpacity="0.35" />
-                    <stop offset="100%" stopColor="var(--color-coral)" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
+              <CrashSky phase={phase} multiplier={multiplier} marks={marks} />
 
-                {phase === "running" || phase === "bust" ? (
-                  <>
-                    <polygon points={`0,100 ${curve} 100,100`} fill="url(#crash-fill)" />
-                    <polyline
-                      points={curve}
-                      fill="none"
-                      stroke={phase === "bust" ? "var(--color-berry)" : "var(--color-coral)"}
-                      strokeWidth="1"
-                      vectorEffect="non-scaling-stroke"
-                      style={{ strokeWidth: 3 }}
-                    />
-                  </>
-                ) : null}
-              </svg>
-
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <div className="pointer-events-none absolute left-5 top-4 text-white [text-shadow:0_3px_12px_rgba(0,0,0,.6)] sm:left-8 sm:top-7">
                 {phase === "betting" ? (
                   <>
-                    <p className="text-xs font-black uppercase tracking-[0.2em] text-sea">
+                    <p className="text-xs font-black uppercase tracking-[0.2em] text-sunshine">
                       Next round in
                     </p>
-                    <p className="tnum text-6xl font-black text-ink">
+                    <p className="tnum text-6xl font-black">
                       {(endsIn / 1000).toFixed(1)}s
                     </p>
-                    <p className="mt-2 text-xs text-ink-faint">{players.length} players in</p>
+                    <p className="mt-2 text-xs font-bold text-white/75">
+                      {players.length} {players.length === 1 ? "player" : "players"} in
+                    </p>
                   </>
                 ) : phase === "bust" ? (
                   <>
-                    <p className="text-xs font-black uppercase tracking-[0.2em] text-berry">
+                    <p className="text-xs font-black uppercase tracking-[0.2em] text-[oklch(0.8_0.15_30)]">
                       Crashed at
                     </p>
-                    <p className="sign-text tnum text-7xl font-black text-berry">
+                    <p className="tnum text-7xl font-black text-[oklch(0.76_0.17_25)]">
                       {crashPoint?.toFixed(2)}×
                     </p>
                   </>
                 ) : phase === "running" ? (
-                  <p className="sign-text tnum text-7xl font-black text-ink sm:text-8xl">
+                  <p className="tnum text-7xl font-black sm:text-8xl">
                     {multiplier.toFixed(2)}×
                   </p>
                 ) : (
-                  <p className="text-sm text-ink-faint">
+                  <p className="text-sm font-bold text-white/80">
                     {status === "open" ? "Waiting for the next round…" : waiting}
                   </p>
                 )}

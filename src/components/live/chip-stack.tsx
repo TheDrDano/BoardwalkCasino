@@ -19,30 +19,34 @@ import { cn } from "@/lib/utils";
  * disc, and the number is kept underneath for when the exact figure matters.
  */
 
-/** Denomination in tokens, and its colours. */
+/** Denomination in tokens, and its colours: the chip and the shade of its edge. */
 const DENOMS = [
-  { value: 5_000, ring: "#1b2340", face: "#3b4a7a" },
-  { value: 1_000, ring: "#6d28d9", face: "#8b5cf6" },
-  { value: 100, ring: "#111827", face: "#374151" },
-  { value: 25, ring: "#166534", face: "#22c55e" },
-  { value: 5, ring: "#b91c1c", face: "#ef4444" },
-  { value: 1, ring: "#9ca3af", face: "#e5e7eb" },
+  { value: 5_000, face: "oklch(0.7 0.15 72)", edge: "oklch(0.55 0.13 62)" },
+  { value: 1_000, face: "oklch(0.5 0.19 298)", edge: "oklch(0.37 0.16 298)" },
+  { value: 100, face: "oklch(0.32 0.04 268)", edge: "oklch(0.2 0.03 268)" },
+  { value: 25, face: "oklch(0.58 0.15 150)", edge: "oklch(0.43 0.12 152)" },
+  { value: 5, face: "oklch(0.57 0.21 26)", edge: "oklch(0.43 0.17 25)" },
+  { value: 1, face: "oklch(0.9 0.01 250)", edge: "oklch(0.72 0.02 250)" },
 ];
 
 /** At most this many discs, so a huge bet does not become a tower. */
 const MAX_DISCS = 6;
+
+/** The height of one chip in the stack, where a chip is 40 wide. */
+const THICK = 6;
 
 export function ChipStack({
   credits,
   className,
   amountClassName,
   showAmount = true,
-  size = 18,
+  size = 28,
 }: {
   credits: number;
   className?: string;
   amountClassName?: string;
   showAmount?: boolean;
+  /** Width in px. */
   size?: number;
 }) {
   if (credits <= 0) return null;
@@ -59,33 +63,58 @@ export function ChipStack({
     if (discs.length >= MAX_DISCS) break;
   }
 
+  const height = 20 + discs.length * THICK;
   return (
     <span className={cn("inline-flex flex-col items-center", className)}>
-      <span
-        className="relative block"
-        style={{ width: size, height: size * 0.28 * (discs.length - 1) + size * 0.5 }}
-      >
-        {/* Stacked bottom-up, so the tallest stacks read as taller. */}
+      <svg width={size} height={(size * height) / 42} viewBox={`-21 ${10 - height} 42 ${height}`} aria-hidden>
+        <ellipse cx="2" cy="1.5" rx="19" ry="8" fill="rgba(0,0,0,.35)" />
+        {/* From the bottom up. Only the sides and the last top can be seen. */}
         {discs.map((disc, index) => (
-          <span
-            key={index}
-            className="absolute left-0 rounded-full border-2"
-            style={{
-              width: size,
-              height: size * 0.5,
-              bottom: index * (size * 0.28),
-              background: disc.face,
-              borderColor: disc.ring,
-              // A hint of a rim, so a stack of one colour still shows its
-              // individual chips.
-              boxShadow: `inset 0 -2px 0 ${disc.ring}`,
-            }}
-          />
+          <g key={index} transform={`translate(0 ${-index * THICK})`}>
+            <path d={`M-19 ${-THICK}V0A19 8 0 0 0 19 0V${-THICK}Z`} fill={disc.edge} />
+            {[-1, 0, 1].map((spot) => {
+              const x = spot * 11.5;
+              const y = 8 * Math.sqrt(1 - (x / 19) ** 2);
+              return (
+                <path
+                  key={spot}
+                  d={`M${x - 2.2} ${y - THICK}h4.400v${THICK}h-4.400Z`}
+                  fill="white"
+                  opacity="0.85"
+                />
+              );
+            })}
+            <ellipse cy={-THICK} rx="19" ry="8" fill={disc.face} stroke={disc.edge} strokeWidth="0.7" />
+            <ellipse
+              cy={-THICK}
+              rx="16.5"
+              ry="6.8"
+              fill="none"
+              stroke="white"
+              strokeWidth="2.6"
+              strokeDasharray="5 7.6"
+              opacity="0.85"
+            />
+            <ellipse
+              cy={-THICK}
+              rx="11"
+              ry="4.5"
+              fill="none"
+              stroke="white"
+              strokeWidth="0.7"
+              opacity="0.7"
+            />
+          </g>
         ))}
-      </span>
+      </svg>
 
       {showAmount ? (
-        <span className={cn("tnum mt-0.5 text-[11px] font-black text-ink", amountClassName)}>
+        <span
+          className={cn(
+            "tnum mt-0.5 text-[11px] font-black text-ink group-data-felt/felt:text-white",
+            amountClassName,
+          )}
+        >
           {formatChips(credits, { compact: true })}
         </span>
       ) : null}
