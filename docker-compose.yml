@@ -58,7 +58,6 @@ services:
     image: caddy:2.10-alpine
     container_name: casino-gateway
     environment:
-      CASINO_MANAGE_HOST: ${CASINO_MANAGE_HOST:?set it in .env}
       CASINO_BROWSER_HOST: ${CASINO_BROWSER_HOST:-b-casino.otmstudio.xyz}
     volumes:
       - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -79,7 +78,6 @@ services:
       APP_VERSION: ${CASINO_VERSION:-dev}
       DATABASE_URL: *database-url
       CASINO_APP_URL: ${CASINO_APP_URL:?set it in .env}
-      CASINO_MANAGE_HOST: ${CASINO_MANAGE_HOST:?set it in .env}
       CASINO_BROWSER_URL: https://${CASINO_BROWSER_HOST:-b-casino.otmstudio.xyz}
       CASINO_BROWSER_TOKEN: ${CASINO_BROWSER_TOKEN:?set it in .env}
       SESSION_COOKIE_NAME: casino_session

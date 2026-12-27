@@ -2,7 +2,7 @@
 #
 #   OSapi   ->  /api/services/casino/api/*   the website's API
 #           ->  /api/services/casino/ws      the live games
-#   staff   ->  CASINO_MANAGE_HOST           the operator panel
+#           ->  /api/services/casino/manage  the operator panel
 #   players ->  CASINO_BROWSER_HOST          a rented browser's screen
 #
 # Anything else is a 404.
@@ -16,11 +16,6 @@
 }
 
 :8080 {
-	@panel host {$CASINO_MANAGE_HOST}
-	handle @panel {
-		reverse_proxy casino-www:3030
-	}
-
 	@screens host {$CASINO_BROWSER_HOST}
 	handle @screens {
 		reverse_proxy casino-browser-proxy:8080
@@ -39,7 +34,8 @@
 			respond 404
 		}
 
-		handle /api/* {
+		@app path /api/* /manage /manage/*
+		handle @app {
 			reverse_proxy casino-www:3030
 		}
 

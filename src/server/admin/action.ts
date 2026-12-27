@@ -29,7 +29,7 @@ export function operatorAction(
   return async (_previous: ActionState, form: FormData): Promise<ActionState> => {
     try {
       const ok = await run(await requireRole(minimum), form);
-      revalidatePath("/admin", "layout");
+      revalidatePath("/manage", "layout");
       return { ok };
     } catch (error) {
       if (error instanceof Refused) return { error: error.message };

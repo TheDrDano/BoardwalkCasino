@@ -10,7 +10,7 @@ export default function AdminNotFound() {
       <p className="mt-1 text-sm text-ink-soft">
         It doesn&apos;t exist anymore, or your role can&apos;t open it.
       </p>
-      <Link href="/admin" className="mt-4 inline-block text-sm font-bold text-sea-deep hover:underline">
+      <Link href="/manage" className="mt-4 inline-block text-sm font-bold text-sea-deep hover:underline">
         Back to the overview
       </Link>
     </Panel>

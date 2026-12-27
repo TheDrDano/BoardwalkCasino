@@ -22,7 +22,7 @@ import {
 /**
  * Self-service account settings: username, email, password.
  *
- * Separate from src/server/admin.ts on purpose. Everything here acts on the
+ * Separate from src/server/admin/ on purpose. Everything here acts on the
  * CALLER'S OWN row and never takes a user id from the form — an action that
  * accepted `userId` would be an account-takeover endpoint one missing check
  * away, and there is no reason for it to exist when `requireUser()` already

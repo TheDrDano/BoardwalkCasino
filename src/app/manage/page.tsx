@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { AutoRefresh } from "@/components/admin/auto-refresh";
 import { Empty, LogList, PageTitle, Profit, Section, td, th } from "@/components/admin/parts";
 import { Chips, Stat } from "@/components/ui";
@@ -40,7 +40,7 @@ export default async function OverviewPage() {
   for (const row of wrong) {
     problems.push({
       serious: true,
-      href: `/admin/users/${row.id}`,
+      href: `/manage/users/${row.id}`,
       text: `${row.username} has ${row.balance.toLocaleString()} tokens, but their history adds up to ${row.ledger.toLocaleString()}.`,
     });
   }
@@ -50,8 +50,8 @@ export default async function OverviewPage() {
       text: "Email isn't set up, so new players can't get their sign-up code. Set RESEND_API_KEY and MAIL_FROM.",
     });
   }
-  if (closed.length > 0) problems.push({ text: `Closed: ${closed.join(", ")}.`, href: "/admin/games" });
-  if (browsers.on) problems.push({ text: "The browsers are switched off.", href: "/admin/browser" });
+  if (closed.length > 0) problems.push({ text: `Closed: ${closed.join(", ")}.`, href: "/manage/games" });
+  if (browsers.on) problems.push({ text: "The browsers are switched off.", href: "/manage/browser" });
 
   return (
     <div>
@@ -115,7 +115,7 @@ export default async function OverviewPage() {
                   {today.byGame.map((game) => (
                     <tr key={game.key} className="border-b border-line/60 text-right last:border-0">
                       <td className={cn(td, "whitespace-nowrap text-left font-bold")}>
-                        <Link href={`/admin/bets?game=${game.key}`} className="text-ink hover:underline">
+                        <Link href={`/manage/bets?game=${game.key}`} className="text-ink hover:underline">
                           {GAMES_BY_KEY[game.key]?.name ?? game.key}
                         </Link>
                       </td>
@@ -162,7 +162,7 @@ export default async function OverviewPage() {
             title="Latest staff actions"
             flush
             aside={
-              <Link href="/admin/audit" className="text-xs font-bold text-sea-deep hover:underline">
+              <Link href="/manage/audit" className="text-xs font-bold text-sea-deep hover:underline">
                 See all
               </Link>
             }

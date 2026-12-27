@@ -23,7 +23,7 @@ config({ path: ".env", quiet: true });
  * ============================================================================
  *
  * An owner can now grant roles from the operator panel (see `setRole` in
- * src/server/admin.ts), but that only works once a first owner exists — and it
+ * src/server/admin/), but that only works once a first owner exists — and it
  * stops working entirely if every owner account is lost. This script is both
  * ends of that: it makes the first owner, and it makes a new one when the panel
  * can no longer help. It requires a shell on the host, which is a boundary a
@@ -41,7 +41,7 @@ config({ path: ".env", quiet: true });
  * account, its opening ledger entry, and its first seed pair. An account
  * without a seed pair cannot place a bet; a balance without a matching ledger
  * row breaks reconciliation from the very first row. Keep this in step with
- * `registerUser`, and prefer `/admin` for anything that is not a bootstrap.
+ * `registerUser`, and prefer `/manage` for anything that is not a bootstrap.
  */
 
 const url = process.env.DATABASE_URL ?? "postgres://casino:casino@localhost:5434/casino";

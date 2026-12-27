@@ -1,4 +1,4 @@
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { ActionForm, Submit } from "@/components/admin/form";
 import { Empty, PageTitle, PlayerLink } from "@/components/admin/parts";
 import { isMuted } from "@/components/admin/player-badges";

@@ -22,7 +22,9 @@ Things to know when you change any of this:
 
 - **The origin check is in the Worker,** because OSapi and home only ever see the Worker. The Worker then removes `Origin`, or OSapi would compare it with its own list.
 - **The visitor's address is in `X-Casino-Client-IP`.** Between two domains, Cloudflare replaces the usual header with one address for all Workers. The sign-in limits would then lock everyone out together.
-- **`src/proxy.ts` decides what a hostname shows.** The panel's hostname gets a short list of paths, and every other one gets only `/api`. It allows by list, so a forgotten entry is a 404 and not a leak.
+- **`/manage` needs two logins.** The Worker checks the one from Cloudflare Access (`web/worker/access.mjs`), and the panel checks the casino account and its role on every page and in every action.
+- **The panel's files are under `/manage/_next`,** because the public site has a `/_next` of its own at the same address. That's `assetPrefix` in `next.config.ts`.
+- **The panel and the site are one website to a browser.** A script that gets into a player page could use the panel as you. So never show players' text as HTML, and keep scripts from other sites out.
 - **`/api/browser/*` and the detailed health pages** are for the containers. Caddy doesn't let them through.
 
 ## Provable fairness

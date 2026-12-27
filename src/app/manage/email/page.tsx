@@ -1,6 +1,6 @@
 import { desc, sql } from "drizzle-orm";
 
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { Empty, PageTitle, Section } from "@/components/admin/parts";
 import { inputClass } from "@/components/admin/styles";

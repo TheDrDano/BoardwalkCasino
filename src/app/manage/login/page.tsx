@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function LoginPage() {
   const user = await currentUser();
-  if (user && !user.banned && hasRole(user, "mod")) redirect("/admin");
+  if (user && !user.banned && hasRole(user, "mod")) redirect("/manage");
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-4">

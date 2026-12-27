@@ -57,7 +57,6 @@ export async function readJson(request: Request): Promise<unknown> {
 
 const ALLOWED_ORIGINS = new Set([
   new URL(env.appUrl).origin,
-  `https://${env.manageHost}`,
   ...(process.env.CASINO_ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean),
 ]);
 

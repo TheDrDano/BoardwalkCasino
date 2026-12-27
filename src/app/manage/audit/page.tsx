@@ -1,4 +1,4 @@
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { LogList, PageTitle } from "@/components/admin/parts";
 import { Panel } from "@/components/ui";
 import { auditTrail } from "@/server/admin/queries";

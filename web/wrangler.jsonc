@@ -3,18 +3,25 @@
   "name": "boardwalk-casino",
   "main": "worker/index.mjs",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  // The deploy makes this address, with its certificate. It's the only one.
+  "routes": [{ "pattern": "casino.otmstudio.us", "custom_domain": true }],
+  "workers_dev": false,
+  // Otherwise `npm run preview:web` pretends to be the address above.
+  "dev": { "host": "localhost:8787" },
   // Every preview would be a public copy that uses the real key.
   "preview_urls": false,
   "assets": {
     "directory": "./out",
     "not_found_handling": "404-page",
     // Everything else is a file, and files don't count towards the daily request limit.
-    "run_worker_first": ["/api/*", "/ws"]
+    "run_worker_first": ["/api/*", "/ws", "/manage", "/manage/*"]
   },
   "vars": {
     // OSapi's address, up to and including the path of this service's route.
     "GATEWAY_URL": "https://api.cdworks.us/api/services/casino"
   }
-  // OSAPI_KEY is a secret:  npx wrangler secret put OSAPI_KEY -c web/wrangler.jsonc
+  // Three more are set with `npx wrangler secret put NAME -c web/wrangler.jsonc`:
+  //   OSAPI_KEY    the key that OSapi's manager made for this site
+  //   MANAGE_TEAM  your Zero Trust team name, the part before .cloudflareaccess.com
+  //   MANAGE_AUD   the AUD tag of the Access application that protects /manage
 }

@@ -156,7 +156,7 @@ export function PlayerLink({
   avatarKey: string | null;
 }) {
   return (
-    <Link href={`/admin/users/${id}`} className="inline-flex items-center gap-2 font-bold text-ink hover:underline">
+    <Link href={`/manage/users/${id}`} className="inline-flex items-center gap-2 font-bold text-ink hover:underline">
       <Avatar name={username} hue={avatarHue} avatarKey={avatarKey} size={22} />
       {username}
     </Link>

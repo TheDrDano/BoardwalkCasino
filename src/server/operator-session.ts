@@ -30,10 +30,10 @@ export async function operatorSignIn(_previous: FormState, form: FormData): Prom
 
   forgiveSignIn(from, username);
   await createSession(user.id);
-  redirect("/admin");
+  redirect("/manage");
 }
 
 export async function operatorSignOut() {
   await destroySession();
-  redirect("/login");
+  redirect("/manage/login");
 }

@@ -791,7 +791,7 @@ export const chatRoomMembers = pgTable(
  * thing to own than a list of visited hosts.
  *
  * NOT joined to a user. The browser is a single shared session, not one per
- * player; see the note on /admin/browser.
+ * player; see the note on /manage/browser.
  */
 export const browserRequests = pgTable(
   "browser_requests",

@@ -21,7 +21,7 @@ import { hashServerSeed, newClientSeed, newServerSeed } from "@shared/fair.mjs";
  *
  * The invariant: `users.balance` and the sum of that user's `transactions.amount`
  * are equal, always, and the two are only ever written in the same database
- * transaction. `/admin/reconcile` is what proves it.
+ * transaction. `/manage/reconcile` is what proves it.
  */
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
   ...(dev && {
     rewrites: async () => [
       { source: "/api/:path*", destination: "http://localhost:3030/api/:path*" },
+      { source: "/manage/:path*", destination: "http://localhost:3030/manage/:path*" },
       { source: "/ws", destination: "http://localhost:3031/ws" },
     ],
   }),

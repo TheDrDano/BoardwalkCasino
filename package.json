@@ -25,13 +25,14 @@
     "verify:fair": "node scripts/verify-fair.mjs",
     "test:engines": "tsx --tsconfig tsconfig.test.json scripts/test-engines.ts",
     "test:maxwins": "tsx --tsconfig tsconfig.test.json scripts/max-wins.ts",
-    "test": "npm run test:netguard && npm run test:email && npm run test:overlay && npm run test:roulette && npm run verify:fair && npm run test:engines && npm run test:maxwins",
+    "test": "npm run test:worker && npm run test:netguard && npm run test:email && npm run test:overlay && npm run test:roulette && npm run verify:fair && npm run test:engines && npm run test:maxwins",
     "test:netguard": "node scripts/test-netguard.mjs",
     "test:email": "node scripts/test-email.mjs",
     "test:overlay": "node scripts/test-overlay.mjs",
     "test:roulette": "node scripts/test-roulette.mjs",
     "test:live": "node scripts/test-live.mjs",
-    "test:accounts": "node scripts/test-accounts.mjs"
+    "test:accounts": "node scripts/test-accounts.mjs",
+    "test:worker": "node scripts/test-worker.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

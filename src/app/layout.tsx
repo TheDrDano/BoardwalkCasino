@@ -8,7 +8,7 @@ import "./globals.css";
  */
 export const metadata: Metadata = {
   title: { default: "Operator panel", template: "%s · Boardwalk Ops" },
-  icons: { icon: "/icon.svg" },
+  icons: { icon: "/favicon.svg" },
   robots: { index: false, follow: false },
 };
 

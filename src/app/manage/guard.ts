@@ -14,7 +14,7 @@ import { currentUser, hasRole } from "@/server/auth";
  */
 export async function requireOperator(minimum: Role = "mod"): Promise<User> {
   const user = await currentUser();
-  if (!user || user.banned || !hasRole(user, "mod")) redirect("/login");
+  if (!user || user.banned || !hasRole(user, "mod")) redirect("/manage/login");
   if (!hasRole(user, minimum)) notFound();
   return user;
 }

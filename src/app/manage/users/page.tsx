@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { Empty, PageTitle, PlayerLink, Profit, Tabs, td, th } from "@/components/admin/parts";
 import { PlayerBadges } from "@/components/admin/player-badges";
 import { inputClass } from "@/components/admin/styles";
@@ -27,7 +27,7 @@ export default async function PlayersPage({ searchParams }: { searchParams: Prom
 
   const href = (change: Partial<Record<keyof Params, string>>) => {
     const next = { q: query, view, sort, ...change };
-    return `/admin/users?${new URLSearchParams(Object.entries(next).filter(([, value]) => value))}`;
+    return `/manage/users?${new URLSearchParams(Object.entries(next).filter(([, value]) => value))}`;
   };
 
   return (

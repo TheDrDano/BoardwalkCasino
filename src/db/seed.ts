@@ -84,7 +84,7 @@ async function main() {
   }
 
   // Games that were removed keep a config row otherwise, and an operator
-  // opening /admin/games would see settings for something unplayable.
+  // opening /manage/games would see settings for something unplayable.
   await db.delete(gameConfigs).where(
     sql`${gameConfigs.key} not in ${sql.raw("(" + GAMES.map((g) => `'${g.key}'`).join(",") + ")")}`,
   );

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { BetTable, Empty, LogList, Profit, Section, td, th } from "@/components/admin/parts";
 import { isMuted, PlayerBadges } from "@/components/admin/player-badges";
@@ -54,7 +54,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
 
   return (
     <div>
-      <Link href="/admin/users" className="text-sm font-bold text-sea-deep hover:underline">
+      <Link href="/manage/users" className="text-sm font-bold text-sea-deep hover:underline">
         All players
       </Link>
 

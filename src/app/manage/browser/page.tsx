@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import Link from "next/link";
 
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { Empty, PageTitle, Section, Tabs, td, th } from "@/components/admin/parts";
 import { inputClass } from "@/components/admin/styles";
@@ -69,10 +69,10 @@ export default async function BrowsersPage({
       </Panel>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <Tabs tabs={TABS} current={tab} href={(key) => `/admin/browser?tab=${key}`} />
+        <Tabs tabs={TABS} current={tab} href={(key) => `/manage/browser?tab=${key}`} />
         {tab === "searches" || tab === "sites" ? (
           <Link
-            href={`/admin/browser?tab=${tab}${refused ? "" : "&only=refused"}`}
+            href={`/manage/browser?tab=${tab}${refused ? "" : "&only=refused"}`}
             className="text-sm font-bold text-sea-deep hover:underline"
           >
             {refused ? "Show everything" : "Show only what was refused"}
@@ -110,7 +110,7 @@ async function Open({ admin }: { admin: boolean }) {
         {sessions.map((row) => (
           <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
             <p className="text-ink-soft">
-              <Link href={`/admin/users/${row.userId}`} className="font-bold text-ink hover:underline">
+              <Link href={`/manage/users/${row.userId}`} className="font-bold text-ink hover:underline">
                 {row.username}
               </Link>{" "}
               on {row.member}, opened {timeAgo(row.createdAt)},{" "}

@@ -1,4 +1,4 @@
-import { requireOperator } from "@/app/admin/guard";
+import { requireOperator } from "@/app/manage/guard";
 import { BetTable, PageTitle } from "@/components/admin/parts";
 import { inputClass } from "@/components/admin/styles";
 import { Panel } from "@/components/ui";

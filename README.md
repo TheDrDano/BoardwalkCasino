@@ -23,7 +23,7 @@ The pages are on Cloudflare. Everything that matters runs at home: the rules, th
 ```mermaid
 flowchart LR
   P([Player]) --> W
-  S([You]) -->|Cloudflare Access| G
+  S([You]) -->|/manage, with your<br>Cloudflare login| W
   subgraph Cloudflare
     W["Pages and a small Worker<br>web/"] -->|key| O[OSapi]
   end
@@ -39,11 +39,11 @@ flowchart LR
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| `web/` | Cloudflare | The pages players see, and a Worker that passes `/api` and `/ws` on to OSapi. It decides nothing. |
-| `casino-www` | Home | Sign-in, bets, balances, and the operator panel on its own address |
+| `web/` | Cloudflare | The pages players see, and a Worker that passes `/api`, `/ws` and `/manage` on to OSapi. For `/manage` it checks your Cloudflare login first. |
+| `casino-www` | Home | Sign-in, bets, balances and the operator panel |
 | `casino-realtime` | Home | Crash, live roulette, Hold'em, live blackjack and chat |
 | `casino-db` | Home | PostgreSQL, with a backup every night. It can't reach the internet, and the internet can't reach it. |
-| `casino-gateway` | Home | The only door. It lets in the website's calls, the panel and the browsers' screens. |
+| `casino-gateway` | Home | The only door. It lets in what comes from OSapi, and the browsers' screens. |
 
 If your home server goes down, the site still opens. It says the casino is closed for a moment, and comes back by itself.
 
@@ -79,7 +79,7 @@ You need:
 - **[Node.js](https://nodejs.org) 22.19 or newer** on the computer you deploy the site from.
 - **A [Resend](https://resend.com) account.** It sends new players their sign-up code.
 
-These steps use `casino.example.com` for players and `m-casino.example.com` for the panel. Put your own in their place.
+Players use `casino.otmstudio.us`, and the panel is at `casino.otmstudio.us/manage`.
 
 ### 1. Start the casino at home
 
@@ -103,7 +103,7 @@ nano .env
 docker compose up -d --build
 ```
 
-`.env.example` says what each setting is. In the machine's firewall, let only OSapi Home and your tunnel reach port 8090.
+`.env.example` says what each setting is. In the machine's firewall, let only OSapi Home reach port 8090, and your tunnel if you use the rented browsers.
 
 Then make your own account:
 
@@ -124,7 +124,21 @@ In OSapi's manager:
 > [!WARNING]
 > Never put the key in a file, a chat or a commit. If it was ever in one, revoke it and make a new one.
 
-### 3. Put the site on Cloudflare
+### 3. Protect the operator panel
+
+The panel is at `https://casino.otmstudio.us/manage`. Cloudflare asks for your own login before anyone gets to see it.
+
+1. In **Zero Trust**, go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
+2. Add the public hostname `casino.otmstudio.us`, with the path `manage`.
+3. Add an **Allow** policy with only the email addresses of you and your staff.
+4. In the cookie settings, turn on **HTTP Only**, and save.
+5. Open the application again and copy its **Application Audience (AUD) Tag**. You need it in the next step.
+
+Without this, `/manage` stays closed. The site checks the login itself, so there is no way around it.
+
+### 4. Put the site on Cloudflare
+
+If `casino.otmstudio.us` already goes somewhere else, such as to an older version, remove it from the tunnel and delete its DNS record first.
 
 On your computer, in a copy of this repository:
 
@@ -133,25 +147,27 @@ npm ci
 npx wrangler login
 npm run deploy:web
 npx wrangler secret put OSAPI_KEY -c web/wrangler.jsonc
+npx wrangler secret put MANAGE_TEAM -c web/wrangler.jsonc
+npx wrangler secret put MANAGE_AUD -c web/wrangler.jsonc
 ```
 
-The last command asks for the key. Paste it there, and it's stored encrypted at Cloudflare.
+The last three each ask for a value, and store it at Cloudflare:
 
-If your OSapi isn't at `api.cdworks.us`, change `GATEWAY_URL` in `web/wrangler.jsonc` before you deploy.
+| Name | What to paste |
+| --- | --- |
+| `OSAPI_KEY` | The key from step 2 |
+| `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
+| `MANAGE_AUD` | The AUD tag from step 3 |
 
-Then give the site its address. In Cloudflare, open the Worker **boardwalk-casino** and go to **Settings**, **Domains & Routes**, **Add**, **Custom Domain**. If that name still points to an older version, remove it from the tunnel and delete its DNS record first. The address has to be the same as `CASINO_APP_URL` in `.env`.
+The deploy also makes the address and its certificate. To use another address, change it in `web/wrangler.jsonc` and in `CASINO_APP_URL`. If your OSapi isn't at `api.cdworks.us`, change `GATEWAY_URL` in the first one too.
 
-### 4. Open the operator panel
-
-1. In your Cloudflare Tunnel, add the hostname `m-casino.example.com` with the service `http://192.168.1.50:8090`.
-2. In **Zero Trust**, make an Access application for that hostname that lets in only you.
-3. Open it and sign in. Signing in on the player site doesn't sign you in here.
+Then open the panel and sign in with your casino account. The site and the panel share one sign-in, so if you're signed in on one, you are on the other.
 
 ### 5. Turn on Google sign-in
 
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and fill in the app's name and your email.
 2. Create a client of the type **Web application**.
-3. Under **Authorized redirect URIs**, add `https://casino.example.com/api/auth/google/callback`.
+3. Under **Authorized redirect URIs**, add `https://casino.otmstudio.us/api/auth/google/callback`.
 4. Put the client ID and secret in `.env`, and run `docker compose up -d`.
 5. Under **Audience**, publish the app. It only asks who someone is, so Google doesn't have to review it.
 
@@ -165,7 +181,7 @@ These are six Chromium containers that players rent by the minute. Each can use 
 docker compose --profile browsers up -d --build
 ```
 
-Add `b-casino.example.com` to the tunnel, with the same service as the panel, and set it as `CASINO_BROWSER_HOST`. The name is also in `browser/policies` and `docker-compose.yml`, so change it there too.
+In your Cloudflare Tunnel, add the hostname `b-casino.otmstudio.us` with the service `http://192.168.1.50:8090`, and set it as `CASINO_BROWSER_HOST`. The old name, `b-casino.otmstudio.xyz`, is also in `browser/policies` and `docker-compose.yml`, so change it there too.
 
 ## Move your players from the old version
 
@@ -218,22 +234,21 @@ The backups are on the same machine as the database. Copy them somewhere else no
 | --- | --- |
 | "The casino is closed for a moment" | Is Boardwalk **Online** on OSapi's **Backends** tab? If it is, look at its **Problems** tab. `access_denied` means the key is wrong. |
 | Solo games work, live games don't connect | Update OSapi **and** OSapi Home to 0.10.0 or newer, and check that the route accepts `GET`. |
-| "Wrong origin" when signing in | You're on another address than the Worker's own. Open the address in `CASINO_APP_URL`. |
 | Google says `redirect_uri_mismatch` | The address in the Google console has to match `CASINO_APP_URL` exactly, with `/api/auth/google/callback` behind it. |
 | No sign-up code arrives | The panel's overview says if email isn't set up. The code is in `docker compose logs casino-www` until it is. |
-| The panel says "Nothing here" | `CASINO_MANAGE_HOST` has to be the exact hostname in your tunnel. |
+| "The operator panel is closed" | Cloudflare didn't ask for your login, or `MANAGE_TEAM` or `MANAGE_AUD` is wrong. Go through step 3 again, and set both in step 4 again. |
 
 ## Work on it
 
 ```sh
 npm ci
 npm run setup           # a database in Docker on port 5434, with the games in it
-CASINO_MANAGE_HOST=m-casino.localhost npm run dev
+npm run dev
 npm run dev:realtime
 npm run dev:web
 ```
 
-The last three each need a terminal. The site is on `http://localhost:3000`, and the panel on `http://m-casino.localhost:3030`. Make accounts with `npm run user:create -- NAME PASSWORD`, and add an email address and `owner` behind it for the panel.
+The last three each need a terminal. The site is on `http://localhost:3000`, and the panel on `http://localhost:3000/manage`. Make accounts with `npm run user:create -- NAME PASSWORD`, and add an email address and `owner` behind it for the panel.
 
 | Folder | What's in it |
 | --- | --- |
