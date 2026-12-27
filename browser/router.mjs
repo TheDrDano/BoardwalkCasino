@@ -9,6 +9,7 @@ import {
   SLOT_PATTERN,
   searchEngineUrl,
 } from "../shared/browser-policy.mjs";
+import { findMembers } from "./members.mjs";
 import { withOverlay } from "./overlay.mjs";
 import {
   bannedPage,
@@ -39,15 +40,12 @@ import {
  * exists, and a session can be moved to a different container without its
  * address changing.
  *
- * WHY A FIXED POOL AND NOT CONTAINERS ON DEMAND
- * ---------------------------------------------
- * Spawning a container per user needs the Docker socket, and a process that
- * holds the Docker socket is root on the host. This one is reachable from the
- * internet. Mounting that socket here — or into anything the internet can
- * reach — would mean a bug in path parsing is a full host compromise, which is
- * a wildly disproportionate price for elastic capacity on a homelab. The pool
- * is declared in the compose file, the router only assigns from it, and there
- * is no socket anywhere in this stack.
+ * WHY A NUMBER YOU SET AND NOT CONTAINERS ON DEMAND
+ * -------------------------------------------------
+ * Starting a container per player needs the Docker socket, and whoever holds that is root on
+ * the host. This process is reachable from the internet, so a bug in reading a path would cost
+ * the whole machine. A number in .env does the same job: a browser nobody rents has Chromium
+ * switched off and costs very little, so there can be many of them.
  *
  * WHAT THIS PROCESS CAN AND CANNOT SEE
  * ------------------------------------
@@ -111,34 +109,9 @@ function portFor(path) {
 /* -------------------------------------------------------------------------- */
 
 /**
- * The pool as the compose file declares it.
- *
- * The router does not route with this — a session names its own member — it
- * uses it to answer ONE question for the app: which of these containers exist
- * right now. See /_members below.
- */
-const POOL = String(process.env.BROWSER_POOL ?? "")
-  .split(",")
-  .map((entry) => entry.trim())
-  .filter(Boolean);
-
-/**
- * ============================================================================
- * WHY THE APP HAS TO ASK, AND WHY IT HAS TO ASK *US*.
- * ============================================================================
- *
- * BROWSER_POOL is a list of names in an environment variable. It says what the
- * compose file INTENDS to be running; it is not evidence that anything is.
- * When members 2-6 were removed from the host and the variable was not, the app
- * carried on assigning them: the first player got a working browser and
- * everybody after them paid for a session pointing at a container that had
- * stopped existing. The only trace was `getaddrinfo ENOTFOUND casino-browser-2`
- * in this process's log, and by then the tokens were already spent.
- *
- * casino-www cannot check for itself. It is on casino-internal and otmnet; the
- * browsers are on casino-browser-net, which it is deliberately not on and must
- * not join. This container is on both sides of that line, which makes it the
- * only place the question can be answered — so it answers it.
+ * The app asks this before it hands out a browser and charges for it, so it only ever sells one
+ * that answered a moment ago. It can't look for itself: it isn't on the browsers' network, and
+ * must not be.
  */
 function alive(member) {
   return new Promise((resolve) => {
@@ -161,7 +134,7 @@ function alive(member) {
 
 /**
  * Cached, because opening a browser is not the only thing that asks and probing
- * six containers per call would make a page load wait on six TCP handshakes.
+ * all of them on every call would make a page load wait on six TCP handshakes.
  * Short enough that a container coming back is usable within seconds.
  */
 let members = { at: 0, live: [] };
@@ -170,7 +143,8 @@ const MEMBERS_MS = 5_000;
 async function liveMembers() {
   if (members.at && Date.now() - members.at < MEMBERS_MS) return members.live;
 
-  const checked = await Promise.all(POOL.map(async (name) => ((await alive(name)) ? name : null)));
+  const names = [...(await findMembers()).values()].sort();
+  const checked = await Promise.all(names.map(async (name) => ((await alive(name)) ? name : null)));
   members = { at: Date.now(), live: checked.filter(Boolean) };
   return members.live;
 }
@@ -425,9 +399,13 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    const live = await liveMembers();
-    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(JSON.stringify({ pool: POOL, live }));
+    // The app takes anything but a list as "the browsers are down".
+    const live = await liveMembers().catch((error) => {
+      console.error("[router] could not look for browsers:", error.message);
+      return null;
+    });
+    res.writeHead(live ? 200 : 503, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify({ live }));
     return;
   }
 

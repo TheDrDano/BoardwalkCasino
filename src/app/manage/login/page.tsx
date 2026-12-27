@@ -11,7 +11,7 @@ export default async function LoginPage() {
   if (user && !user.banned && hasRole(user, "mod")) redirect("/manage");
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4">
+    <main className="flex min-h-[calc(100dvh-4rem)] items-center justify-center px-4">
       <OperatorLogin />
     </main>
   );

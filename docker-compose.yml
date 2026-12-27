@@ -19,38 +19,6 @@ x-needs-database: &needs-database
   casino-migrate:
     condition: service_completed_successfully
 
-# One name per rented browser. The app, the router and the containers below all need the same list.
-x-browser-pool: &browser-pool casino-browser-1,casino-browser-2,casino-browser-3,casino-browser-4,casino-browser-5,casino-browser-6
-
-x-browser: &browser
-  build:
-    context: .
-    dockerfile: browser/chromium.Dockerfile
-  image: casino/chromium:${CASINO_VERSION:-dev}
-  profiles: [browsers]
-  restart: unless-stopped
-  # Chromium's tabs crash with Docker's standard 64 MB.
-  shm_size: 1gb
-  security_opt:
-    - seccomp:unconfined
-  # Only this network, which leads nowhere but to the filter. That is what keeps a browser away
-  # from your router and everything else at home. Never add another network or a port.
-  networks: [casino-browser-net]
-
-x-browser-env: &browser-env
-  PUID: 1000
-  PGID: 1000
-  TZ: ${CASINO_TZ:-America/Chicago}
-  # The two addresses that count as safe are answered by the filter itself and never leave the
-  # machine. Every real site is still checked as usual.
-  CHROME_CLI: >-
-    --proxy-server=http://casino-browser-proxy:3128
-    --proxy-bypass-list=<-loopback>
-    --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-    --no-first-run
-    --no-default-browser-check
-    --disable-background-networking
-
 services:
   # The door. OSapi Home and the Cloudflare Tunnel come in here, and nothing else has a port.
   casino-gateway:
@@ -88,7 +56,6 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       REALTIME_INTERNAL_URL: http://casino-realtime:3031
-      BROWSER_POOL: *browser-pool
       BROWSER_ROUTER_URL: http://casino-browser-proxy:8080
     volumes:
       # Profile pictures. The database only has their names, so back this up with it.
@@ -210,7 +177,6 @@ services:
       PROXY_PORT: 3128
       ROUTER_PORT: 8080
       BROWSER_MEMBER_PORT: 3000
-      BROWSER_POOL: *browser-pool
       BROWSER_APP_URL: http://casino-www:3030
       BROWSER_LOG_URL: http://casino-www:3030/api/browser/log
       BROWSER_LOG_TOKEN: ${CASINO_BROWSER_TOKEN:?set it in .env}
@@ -218,96 +184,52 @@ services:
       CASINO_APP_URL: ${CASINO_APP_URL:?set it in .env}
     networks: [casino-browser-net, casino-edge]
 
-  casino-browser-1:
-    <<: *browser
-    container_name: casino-browser-1
+  # The browsers. As many as CASINO_BROWSERS says; everything else finds them by itself. One that
+  # nobody rents has Chromium switched off.
+  casino-browser:
+    build:
+      context: .
+      dockerfile: browser/chromium.Dockerfile
+    image: casino/chromium:${CASINO_VERSION:-dev}
+    profiles: [browsers]
+    restart: unless-stopped
+    deploy:
+      replicas: ${CASINO_BROWSERS:-10}
+      resources:
+        limits:
+          # One heavy page can then only break its own browser, and not the database.
+          memory: ${CASINO_BROWSER_MEMORY:-2g}
+    # Chromium's tabs crash with Docker's standard 64 MB.
+    shm_size: 1gb
+    security_opt:
+      - seccomp:unconfined
     environment:
-      <<: *browser-env
-      BROWSER_MEMBER: casino-browser-1
+      PUID: 1000
+      PGID: 1000
+      TZ: ${CASINO_TZ:-America/Chicago}
+      # The two addresses that count as safe are answered by the filter itself and never leave
+      # the machine. Every real site is still checked as usual.
+      CHROME_CLI: >-
+        --proxy-server=http://casino-browser-proxy:3128
+        --proxy-bypass-list=<-loopback>
+        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
+        --no-first-run
+        --no-default-browser-check
+        --disable-background-networking
     volumes:
-      - casino-browser-1-config:/config
       - ./browser/policies:/etc/chromium/policies/managed:ro
       - ./browser/init:/custom-cont-init.d:ro
       - ./browser/services:/custom-services.d:ro
       - ./certs:/certs:ro
-
-  casino-browser-2:
-    <<: *browser
-    container_name: casino-browser-2
-    environment:
-      <<: *browser-env
-      BROWSER_MEMBER: casino-browser-2
-    volumes:
-      - casino-browser-2-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      - ./browser/services:/custom-services.d:ro
-      - ./certs:/certs:ro
-
-  casino-browser-3:
-    <<: *browser
-    container_name: casino-browser-3
-    environment:
-      <<: *browser-env
-      BROWSER_MEMBER: casino-browser-3
-    volumes:
-      - casino-browser-3-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      - ./browser/services:/custom-services.d:ro
-      - ./certs:/certs:ro
-
-  casino-browser-4:
-    <<: *browser
-    container_name: casino-browser-4
-    environment:
-      <<: *browser-env
-      BROWSER_MEMBER: casino-browser-4
-    volumes:
-      - casino-browser-4-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      - ./browser/services:/custom-services.d:ro
-      - ./certs:/certs:ro
-
-  casino-browser-5:
-    <<: *browser
-    container_name: casino-browser-5
-    environment:
-      <<: *browser-env
-      BROWSER_MEMBER: casino-browser-5
-    volumes:
-      - casino-browser-5-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      - ./browser/services:/custom-services.d:ro
-      - ./certs:/certs:ro
-
-  casino-browser-6:
-    <<: *browser
-    container_name: casino-browser-6
-    environment:
-      <<: *browser-env
-      BROWSER_MEMBER: casino-browser-6
-    volumes:
-      - casino-browser-6-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      - ./browser/services:/custom-services.d:ro
-      - ./certs:/certs:ro
+    # Only this network, which leads nowhere but to the filter. That is what keeps a browser away
+    # from your router and everything else at home. Never add another network or a port.
+    networks: [casino-browser-net]
 
 # Fixed names, so the data stays when this folder is renamed or moved.
 volumes:
   casino-db-data: { name: casino-db-data }
   casino-backups: { name: casino-backups }
   casino-avatars: { name: casino-avatars }
-  # Whatever a player signed in to is still signed in here. Treat these as private.
-  casino-browser-1-config: { name: casino-browser-1-config }
-  casino-browser-2-config: { name: casino-browser-2-config }
-  casino-browser-3-config: { name: casino-browser-3-config }
-  casino-browser-4-config: { name: casino-browser-4-config }
-  casino-browser-5-config: { name: casino-browser-5-config }
-  casino-browser-6-config: { name: casino-browser-6-config }
 
 networks:
   # Can reach the internet: for email, Google sign-in and what the browsers load.
@@ -320,3 +242,7 @@ networks:
   casino-browser-net:
     name: casino-browser-net
     internal: true
+    # Room for thousands. Docker's own choice can be as small as 254.
+    ipam:
+      config:
+        - subnet: ${CASINO_BROWSER_SUBNET:-172.31.240.0/20}

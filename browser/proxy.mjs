@@ -11,6 +11,7 @@ import {
   SEARCH_ENGINE_HOME,
   searchEngineUrl,
 } from "../shared/browser-policy.mjs";
+import { findMembers } from "./members.mjs";
 import { blockedSearchPage, marketingPage, notFoundPage, rulesPage } from "./pages.mjs";
 
 /**
@@ -201,36 +202,24 @@ let lastMapAt = 0;
 const REMAP_MS = 15_000;
 
 async function mapMembers() {
-  const names = String(process.env.BROWSER_POOL ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-
-  // BUILT FRESH, NOT MERGED INTO THE OLD ONE. A recreated container comes back
-  // on a new address and its old one stays in the map otherwise — pointing at a
-  // member that is no longer there, and attributing whoever inherits that
-  // address next to the wrong browser and so to the wrong player.
-  const next = new Map();
-
-  for (const name of names) {
-    await new Promise((resolve) => {
-      dnsLookup(name, { family: 4 }, (error, address) => {
-        if (!error && address) next.set(address, name);
-        resolve();
-      });
-    });
-  }
-
-  // Only on success. A DNS blip must not empty the map and leave every request
-  // unattributable until the next sweep.
-  if (next.size > 0) {
-    memberByIp.clear();
-    for (const [address, name] of next) memberByIp.set(address, name);
-  }
-
   lastMapAt = Date.now();
-  const seen = [...memberByIp.entries()].map(([ip, name]) => `${name}=${ip}`);
-  console.log(`[proxy] pool: ${seen.join(", ") || "none resolved"}`);
+  let next;
+  try {
+    next = await findMembers();
+  } catch (error) {
+    // A DNS blip must not empty the map, or nothing can be told apart until the next sweep.
+    console.error("[proxy] could not look for browsers:", error.message);
+    return;
+  }
+
+  // Built fresh and not merged: a recreated container comes back on a new address, and its old
+  // one can go to another browser. That one's searches would be logged under the wrong player.
+  const before = [...memberByIp.values()].sort().join();
+  memberByIp.clear();
+  for (const [address, name] of next) memberByIp.set(address, name);
+
+  const now = [...next.values()].sort();
+  if (now.join() !== before) console.log(`[proxy] ${now.length} browsers: ${now.join(", ") || "none"}`);
 }
 
 // A slow heartbeat as well as the on-miss refresh, so a container that restarts

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { MAKER } from "@shared/maker.mjs";
+
 /**
  * Sending email, through Resend.
  *
@@ -123,7 +125,7 @@ function shell(title: string, body: string): string {
         line-height:1.6;">
         Boardwalk Casino is a play-money arcade. There is no real money in it, nothing to deposit and
         nothing to withdraw.<br>
-        A BIG Studio project.
+        A <a href="${MAKER.url}" style="color:#8b8175;">${MAKER.name}</a> project.
       </div>
     </td></tr>
 

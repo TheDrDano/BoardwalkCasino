@@ -4,6 +4,7 @@ import { PanelNav } from "@/components/admin/nav";
 import { Logo } from "@/components/icons";
 import { currentUser, hasRole } from "@/server/auth";
 import { operatorSignOut } from "@/server/operator-session";
+import { MAKER } from "@shared/maker.mjs";
 
 export const metadata: Metadata = {
   title: { default: "Overview", template: "%s · Boardwalk Ops" },
@@ -13,7 +14,23 @@ export const dynamic = "force-dynamic";
 /** Only the frame. Who gets in is decided by requireOperator() on each page. */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  if (!user || !hasRole(user, "mod")) return <>{children}</>;
+  const credit = (
+    <footer className="px-4 py-6 text-center text-xs text-ink-faint">
+      A{" "}
+      <a href={MAKER.url} target="_blank" rel="noopener" className="font-bold underline hover:text-ink">
+        {MAKER.name}
+      </a>{" "}
+      project
+    </footer>
+  );
+  if (!user || !hasRole(user, "mod")) {
+    return (
+      <>
+        {children}
+        {credit}
+      </>
+    );
+  }
 
   return (
     <div className="min-h-dvh">
@@ -43,6 +60,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+      {credit}
     </div>
   );
 }

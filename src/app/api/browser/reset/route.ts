@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { routerAuthorised } from "@/app/api/browser/_auth";
 import { db } from "@/db";
-import { browserResets } from "@/db/schema";
+import { browserResets, browserSessions } from "@/db/schema";
+import { IDLE_CLOSE_MS } from "@shared/browser-policy.mjs";
 
 /**
  * "Does this browser need wiping?"
@@ -34,8 +35,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
 
-  const member = typeof payload.member === "string" ? payload.member.slice(0, 64) : "";
+  const member = typeof payload.member === "string" ? payload.member.slice(0, 100) : "";
   if (!member) return NextResponse.json({ reset: false });
+
+  // Someone who closes the tab doesn't tell anybody. The questions about their session just
+  // stop, so after a while the browser goes back to the others.
+  const mine = and(
+    eq(browserSessions.poolMember, member),
+    isNull(browserSessions.revokedAt),
+    gt(browserSessions.expiresAt, sql`now()`),
+  );
+  const left = sql`coalesce(${browserSessions.lastSeenAt}, ${browserSessions.createdAt}) < now() - ${IDLE_CLOSE_MS} * interval '1 millisecond'`;
+  await db.update(browserSessions).set({ revokedAt: new Date() }).where(and(mine, left));
+  const [session] = await db.select({ id: browserSessions.id }).from(browserSessions).where(mine).limit(1);
 
   const [claimed] = await db
     .delete(browserResets)
@@ -48,6 +60,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     reset: Boolean(claimed),
+    rented: Boolean(session),
     // 'close' leaves the desktop down; 'wipe' brings it back up. See the agent.
     action: claimed?.action ?? "wipe",
     reason: claimed?.reason ?? null,

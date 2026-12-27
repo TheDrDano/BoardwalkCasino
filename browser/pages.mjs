@@ -27,6 +27,7 @@
  */
 
 import { TOKENS_PER_MINUTE } from "../shared/browser-policy.mjs";
+import { MAKER } from "../shared/maker.mjs";
 
 /** Where players come from, and where these pages send them back to. */
 const CASINO = (process.env.CASINO_APP_URL ?? "https://casino.otmstudio.xyz").replace(/\/+$/, "");
@@ -150,7 +151,7 @@ function shell(title, body, { bare = false } = {}) {
       : `<div class="wrap">
 <header><a class="mark" href="/">${MARK_SVG} BIG Studio Browser</a></header>
 ${body}
-<footer>A BIG Studio project &middot; play-money arcade &middot;
+<footer>A <a href="${MAKER.url}">${MAKER.name}</a> project &middot; play-money arcade &middot;
 <a href="/rules">House rules</a></footer>
 </div>`
   }</body></html>`;

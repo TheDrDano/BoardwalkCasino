@@ -12,6 +12,7 @@ import { Icon } from "@/components/icons";
 import { LevelPip } from "@/components/level-badge";
 import { Avatar, Button, Chips } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { MAKER } from "@shared/maker.mjs";
 
 /**
  * The frame every page sits in: header, nav, live chat rail.
@@ -224,7 +225,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             <strong className="text-ink-soft">Boardwalk Casino</strong>: play money only. No deposits,
             no withdrawals and no prizes. Tokens have no value.
           </p>
-          <div className="flex gap-4">
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
             {/* The header's level pip links here too, but it is hidden on
                 narrow screens — this is the only way in on a phone. */}
             <Link href="/levels" className="hover:text-ink">
@@ -233,7 +234,13 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             <Link href="/about" className="hover:text-ink">
               About
             </Link>
-            <span>A BIG Studio project</span>
+            <span>
+              A{" "}
+              <a href={MAKER.url} target="_blank" rel="noopener" className="font-bold underline hover:text-ink">
+                {MAKER.name}
+              </a>{" "}
+              project
+            </span>
           </div>
         </div>
       </footer>

@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   // The proxy identifies a browser by the container the request came FROM, not
   // by anything the browser said about itself. A page cannot lie about which
   // socket it arrived on.
-  const member = typeof payload.member === "string" ? payload.member.slice(0, 64) : null;
+  const member = typeof payload.member === "string" ? payload.member.slice(0, 100) : null;
 
   if (!term) return NextResponse.json({ refused: null });
 

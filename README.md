@@ -51,7 +51,7 @@ If your home server goes down, the site still opens. It says the casino is close
 
 ## What's in it
 
-**Solo:** Dice, Mines, Plinko, Limbo, Hi-Lo, Ride the Bus, Blackjack, Roulette, Baccarat, Jacks or Better, Sunset Reels, Coin Flip and Scratch Card
+**Solo:** Dice, Mines, Plinko, Limbo, Hi-Lo, Ride the Bus, Blackjack, Roulette, Baccarat, Jacks or Better, Sunset Reels and Coin Flip
 
 **Live:** Crash, Live Roulette, Texas Hold'em and Live Blackjack
 
@@ -183,11 +183,13 @@ With those two set, there's no way around it. To turn it off, remove both and th
 
 ### Rented browsers (optional)
 
-These are six Chromium containers that players rent by the minute. Each can use a gigabyte of memory or more.
+These are Chromium containers that players rent by the minute. There can be as many as you like: set `CASINO_BROWSERS` in `.env` (it's 10 if you don't), and run this, now and after every change:
 
 ```sh
-docker compose --profile browsers up -d --build
+docker compose --profile browsers up -d --build --remove-orphans
 ```
+
+Your memory is the real limit. A browser that nobody rents is switched off and uses about 50 MB. One in use takes about 1 GB, and 2 GB at most (`CASINO_BROWSER_MEMORY`). With less than 1.5 GB free, players are told to try again later, so the casino itself keeps running.
 
 In your Cloudflare Tunnel, add the hostname `b-casino.otmstudio.us` with the service `http://192.168.1.50:8090`, and set it as `CASINO_BROWSER_HOST`. The old name, `b-casino.otmstudio.xyz`, is also in `browser/policies` and `docker-compose.yml`, so change it there too.
 
@@ -270,7 +272,7 @@ The last three each need a terminal. The site is on `http://localhost:3000`, and
 
 | Test | What it checks |
 | --- | --- |
-| `npm test` | Every game's real return over hundreds of thousands of rounds, fairness, roulette, email and the browser filter |
+| `npm test` | Every game's real return over hundreds of thousands of rounds, fairness, roulette, the dice and ball physics, email and the browser filter |
 | `npm run test:live` | Live tables with random play: no token is ever made or lost |
 | `npm run test:accounts` | Who gets into which account, with Google and without |
 | `npm run typecheck` | Both sites |

@@ -95,6 +95,8 @@ If a game has more than one step, `redact()` decides what the browser gets to se
 
 Someone else's browsing happens inside your network, so the rules here matter most.
 
+- `CASINO_BROWSERS` is the only place that says how many there are. The filter and the router find them through Docker's DNS (`browser/members.mjs`), and the app asks the router which ones answer.
+- They aren't started per player, because that needs the Docker socket, and whoever holds that is root on the machine. An unrented one has Chromium switched off, so a lot of them cost little.
 - The browsers are on a network of their own that leads only to the filter, `casino-browser-proxy`. Never give one another network or a port.
 - The filter refuses every private address, and does so as part of the name lookup itself (`shared/netguard.mjs`). Checking first and connecting afterwards would leave a gap for a name that changes its answer in between.
 - `npm test` checks this first. If that fails, don't loosen the test.

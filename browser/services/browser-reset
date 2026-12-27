@@ -24,14 +24,12 @@
 # ORDER MATTERS: STOP THE BROWSER, THEN DELETE, THEN START.
 # =============================================================================
 #
-# Chromium holds its profile open and rewrites it constantly. Deleting the
-# directory underneath a running browser leaves it writing into unlinked files
-# and re-creating half of what was just removed, so the wipe silently does not
-# take. Stopping svc-de first is what makes this actually work.
+# Chromium keeps its profile open and rewrites it all the time. Deleting the folder under a
+# running browser brings half of it back.
 
 set -uo pipefail
 
-MEMBER="${BROWSER_MEMBER:-unknown}"
+MEMBER="$(hostname)"
 RESET_URL="${BROWSER_RESET_URL:-http://reset.boardwalk/poll}"
 INTERVAL="${BROWSER_RESET_INTERVAL:-5}"
 
@@ -45,24 +43,10 @@ INTERVAL="${BROWSER_RESET_INTERVAL:-5}"
 # the proxy by --proxy-server; curl needs to be told separately.
 PROXY_SERVER="${BROWSER_PROXY:-http://casino-browser-proxy:3128}"
 
-# The desktop service. It owns the Wayland session and Chromium under it, so
-# taking it down and bringing it back is what gives a genuinely fresh browser
-# rather than one with a reopened window.
-DE_SERVICE=/run/service/svc-de
-
-# ==============================================================================
-# THE IMAGE HAS ITS OWN WATCHDOG, AND IT WILL UNDO A CLOSE.
-# ==============================================================================
-#
-# svc-watchdog polls for the autostart process and restarts it the moment it is
-# gone. So stopping svc-de and killing Chromium is not enough to close a
-# browser: within a couple of seconds the watchdog notices and brings the whole
-# desktop straight back. The first version of this did exactly that and reported
-# success while Chromium carried on running.
-#
-# It has to go down FIRST and come back up LAST, or it fights the wipe in the
-# middle of it.
-WATCHDOG_SERVICE=/run/service/svc-watchdog
+# The screen and the desktop. Chromium starts once, when this does, and nothing brings it back
+# after that. (Until the end of 2026 the image had svc-de and svc-watchdog for this. If a new
+# version changes it again, the check at the start below says so in the log.)
+SESSION_SERVICE=/run/service/svc-selkies
 
 # Everything Chromium keeps a person's life in.
 PROFILE_PATHS=(
@@ -70,70 +54,49 @@ PROFILE_PATHS=(
   "/config/.cache/chromium"
   "/config/.pki"
   "/config/Downloads"
+  "/config/Desktop"
 )
 
 echo "[reset] agent up for ${MEMBER}, polling every ${INTERVAL}s"
+if [[ ! -d "${SESSION_SERVICE}" ]]; then
+  echo "[reset] ERROR: ${SESSION_SERVICE} is gone. This image starts its desktop another way, so browsers can't be restarted."
+fi
 
 wipe() {
   local reason="$1"
   local action="${2:-wipe}"
   echo "[reset] ${action} (${reason})"
 
-  # The watchdog first, or it restarts what we are about to stop.
-  if [[ -d "${WATCHDOG_SERVICE}" ]]; then
-    s6-svc -d "${WATCHDOG_SERVICE}" 2>/dev/null || true
+  # A new player gets a new session, so nothing of the last one is left in it either. When
+  # closing, the session stays: it uses next to nothing, and the router only offers a browser
+  # that answers.
+  if [[ "${action}" != "close" ]]; then
+    s6-svc -wD -T 8000 -d "${SESSION_SERVICE}" || true
   fi
 
-  if [[ -d "${DE_SERVICE}" ]]; then
-    s6-svc -d "${DE_SERVICE}" 2>/dev/null || true
-    # Give the compositor and Chromium a moment to actually exit; stopping the
-    # service does not instantly close every child.
-    sleep 3
-  fi
-
-  pkill -f chromium 2>/dev/null || true
+  pkill -f /chromium 2>/dev/null || true
   sleep 1
+  pkill -9 -f /chromium 2>/dev/null || true
 
   for path in "${PROFILE_PATHS[@]}"; do
     rm -rf "${path}" 2>/dev/null || true
   done
 
-  # THE WIPE TOOK CHROMIUM'S TRUST STORE WITH IT. /config/.pki is part of the
-  # profile, so deleting the profile deletes the interception CA, and without it
-  # the browser rejects every https site it loads afterwards. Put it back before
-  # the desktop comes up.
+  # The wipe took Chromium's list of trusted certificates with it. Without yours, if you use
+  # one, it refuses every https site.
   /usr/local/bin/boardwalk-trust-ca || true
 
-  # ============================================================================
-  # 'close' LEAVES THE DESKTOP DOWN. THAT IS THE WHOLE POINT OF IT.
-  # ============================================================================
-  #
-  # Ending a session used to wipe the profile and then bring Chromium straight
-  # back up, so an abandoned browser stopped billing the player and carried on
-  # holding about a gigabyte of memory for nobody. With six of them that is most
-  # of the host.
-  #
-  # A session STARTING sends 'wipe', which brings it up fresh. A session ENDING
-  # sends 'close', and the next session is what starts it again.
   if [[ "${action}" == "close" ]]; then
-    # Both stay down. The watchdog is the one that matters: leave it running and
-    # it puts the desktop back within seconds.
     echo "[reset] profile wiped, browser closed until the next session"
     return
   fi
 
-  if [[ -d "${DE_SERVICE}" ]]; then
-    s6-svc -u "${DE_SERVICE}" 2>/dev/null || true
-  fi
-
-  # The watchdog last, so it starts monitoring something that is already up
-  # rather than racing it.
-  if [[ -d "${WATCHDOG_SERVICE}" ]]; then
-    s6-svc -u "${WATCHDOG_SERVICE}" 2>/dev/null || true
-  fi
-
+  s6-svc -u "${SESSION_SERVICE}" || true
   echo "[reset] profile wiped, browser restarting"
 }
+
+# Whether Chromium is running. The image starts it by itself, so it is at first.
+UP=1
 
 while true; do
   # A failure here means the app is down or restarting. Do nothing and try
@@ -148,6 +111,16 @@ while true; do
       reason="$(printf '%s' "${response}" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')"
       action="$(printf '%s' "${response}" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')"
       wipe "${reason:-requested}" "${action:-wipe}"
+      [[ "${action}" == "close" ]] && UP=0 || UP=1
+      ;;
+    # Nobody rents this one. Right after a start that's the normal case, and there can be many
+    # of these, so Chromium doesn't stay on for nobody.
+    *'"rented":false'*)
+      if (( UP )); then wipe "nobody rents it" close; UP=0; fi
+      ;;
+    # Rented but off: this container was restarted in the middle of a session.
+    *'"rented":true'*)
+      if (( ! UP )); then wipe "still rented"; UP=1; fi
       ;;
   esac
 

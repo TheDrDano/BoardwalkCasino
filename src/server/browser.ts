@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
+import { freemem } from "node:os";
 
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 
@@ -8,7 +9,7 @@ import { db } from "@/db";
 import { browserResets, browserSessions } from "@/db/schema";
 import { requireUser } from "@/server/auth";
 import { BROWSERS_PAUSED, getFlag } from "@/server/settings";
-import { credit, debit, InsufficientFunds } from "@/server/wallet";
+import { debit, InsufficientFunds } from "@/server/wallet";
 import {
   minutesAffordable,
   MINIMUM_MINUTES,
@@ -42,12 +43,11 @@ import {
  * recovered afterwards.
  */
 
-/** Must match BROWSER_POOL in the compose file. */
-const POOL = (process.env.BROWSER_POOL ??
-  "casino-browser-1,casino-browser-2,casino-browser-3,casino-browser-4,casino-browser-5,casino-browser-6")
-  .split(",")
-  .map((entry) => entry.trim())
-  .filter(Boolean);
+/** What must be free before another browser starts: about what one uses, and some to spare. */
+const MEMORY_TO_SPARE = 1.5 * 1024 ** 3;
+
+/** What Docker calls a browser's container: "boardwalkcasino-casino-browser-7". */
+const MEMBER = /^[a-z0-9][a-z0-9_.-]{0,80}$/i;
 
 /**
  * The router, which is the only thing that can see the browsers.
@@ -61,21 +61,10 @@ const ROUTER_URL = process.env.BROWSER_ROUTER_URL ?? "http://casino-browser-prox
 const ROUTER_TOKEN = process.env.CASINO_BROWSER_TOKEN ?? "";
 
 /**
- * ============================================================================
- * THE POOL LIST IS AN INTENTION. THIS IS THE FACT.
- * ============================================================================
+ * The browsers that answered a moment ago, or null when the router couldn't be asked.
  *
- * BROWSER_POOL says which browsers are SUPPOSED to be running. Nothing keeps it
- * honest: members 2-6 were removed from the host while the variable stayed, and
- * this function's ancestor happily handed them out. One player got a browser and
- * every player after them was charged for a link to a container that no longer
- * existed — a dead screen with no explanation on it, and the only evidence a
- * line in the router's log that nobody was reading.
- *
- * So a member is not assignable because it is named in an environment variable.
- * It is assignable because something answered on it a moment ago.
- *
- * @returns the reachable members, or null if the router could not be asked.
+ * Never a list from a setting. That only says what should be running, and players were once
+ * charged for browsers that weren't.
  */
 async function reachableMembers(): Promise<string[] | null> {
   if (!ROUTER_TOKEN) return null;
@@ -93,10 +82,7 @@ async function reachableMembers(): Promise<string[] | null> {
     const live = (payload as { live?: unknown })?.live;
     if (!Array.isArray(live)) return null;
 
-    // Only names we already know. The router is trusted, but a member it named
-    // and the app does not have in its pool is a configuration drift, not a
-    // browser to hand somebody.
-    return live.filter((name): name is string => typeof name === "string" && POOL.includes(name));
+    return live.filter((name): name is string => typeof name === "string" && MEMBER.test(name));
   } catch (error) {
     console.error("[browser] could not reach the router:", (error as Error).message);
     return null;
@@ -128,8 +114,13 @@ export type BrowserState = {
  *
  * Upsert rather than insert: two requests in a row are one wipe, not an error.
  */
-async function requestWipe(member: string, reason: string, action: "wipe" | "close" = "wipe") {
-  await db
+async function requestWipe(
+  tx: Tx | typeof db,
+  member: string,
+  reason: string,
+  action: "wipe" | "close" = "wipe",
+) {
+  await tx
     .insert(browserResets)
     .values({ member, reason, action })
     .onConflictDoUpdate({
@@ -141,41 +132,10 @@ async function requestWipe(member: string, reason: string, action: "wipe" | "clo
 const liveWhere = () =>
   and(isNull(browserSessions.revokedAt), gt(browserSessions.expiresAt, sql`now()`));
 
-/** Why no browser could be assigned, which are three different sentences. */
-type Assignment = { member: string } | { member: null; reason: "busy" | "down" };
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/**
- * The first browser nobody is currently using AND that is actually running.
- *
- * Only LIVE sessions hold a member. A revoked or expired one releases it
- * immediately, because the wipe that follows leaves nothing of the last person
- * behind.
- *
- * FAILING CLOSED WHEN THE ROUTER CANNOT BE ASKED IS THE POINT, not caution. The
- * router is the only path to a browser's screen: if it is not answering, a
- * session issued now is a link that cannot work no matter which member it names.
- * Charging for one and letting the player discover that themselves is the exact
- * failure this check exists to end.
- */
-async function memberFor(): Promise<Assignment> {
-  const busy = await db
-    .selectDistinct({ member: browserSessions.poolMember })
-    .from(browserSessions)
-    .where(liveWhere());
-
-  const taken = new Set(busy.map((row) => row.member));
-
-  const live = await reachableMembers();
-  if (!live) return { member: null, reason: "down" };
-
-  const free = live.find((member) => !taken.has(member));
-  if (free) return { member: free };
-
-  // Nothing free. Whether that is "everyone is browsing" or "the containers are
-  // gone" decides which sentence the player gets, and they are not the same
-  // problem: one resolves itself, the other needs an operator.
-  return { member: null, reason: live.length > 0 ? "busy" : "down" };
-}
+/** Two people who press the button at the same moment must not get the same browser. */
+const lockBrowsers = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(724_301)`);
 
 export async function openBrowser(): Promise<BrowserState> {
   const user = await requireUser();
@@ -191,108 +151,87 @@ export async function openBrowser(): Promise<BrowserState> {
     return { error: user.browserBanReason ?? "You are barred from the browsers." };
   }
 
-  // One live session per person. Re-issuing replaces the old one rather than
-  // stacking, so a leaked link stops working the moment a new one is made.
-  const existing = await db
-    .select({ id: browserSessions.id })
-    .from(browserSessions)
-    .where(and(eq(browserSessions.userId, user.id), liveWhere()));
-
-  if (existing.length > 0) {
-    await db
-      .update(browserSessions)
-      .set({ revokedAt: new Date() })
-      .where(and(eq(browserSessions.userId, user.id), liveWhere()));
-  }
-
-  const assignment = await memberFor();
-
-  if (assignment.member === null) {
-    if (assignment.reason === "down") {
-      return {
-        error:
-          "The browsers are not running right now, so there is nothing to hand you. Nothing has " +
-          "been charged. This one is on us to fix — try again in a few minutes.",
-      };
-    }
-
+  // Failing here when the router doesn't answer is on purpose. It's the only way to a browser's
+  // screen, so a session made now would be a link that can't work, and it costs tokens.
+  const running = await reachableMembers();
+  if (!running || running.length === 0) {
     return {
-      error:
-        "Every browser is busy right now. They free up as soon as somebody closes one, and an " +
-        "unattended one closes itself after a few minutes.",
+      error: "The browsers aren't running right now. Nothing was charged. Try again in a few minutes.",
     };
   }
 
-  const member = assignment.member;
+  // There's no maximum number of browsers, so this is the limit. Running out of memory would take
+  // the database down with it, and everybody's game.
+  if (freemem() < MEMORY_TO_SPARE) {
+    console.warn("[browser] refused: not enough free memory");
+    return { error: "The server is too busy for another browser. Nothing was charged. Try again later." };
+  }
 
-  /**
-   * THE FIRST MINUTE IS PAID BEFORE THE SESSION EXISTS.
-   *
-   * Not for the revenue — one minute is trivial — but because it is the only
-   * honest way to fail. Without it, an account with five tokens gets a working
-   * link that dies on its first meter tick ten seconds later, which reads as a
-   * broken feature rather than an empty balance.
-   */
+  const key = newKey((size) => randomBytes(size));
   const upfront = MINIMUM_MINUTES * TOKENS_PER_MINUTE;
-  let balance: number;
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
   try {
-    balance = await db.transaction((tx) =>
-      debit(tx, user.id, upfront, "browser", { note: "browser rent: first minute" }),
-    );
+    return await db.transaction(async (tx): Promise<BrowserState> => {
+      await lockBrowsers(tx);
+
+      // One browser per person. A new link ends the old one, so a leaked link stops working.
+      const ended = await tx
+        .update(browserSessions)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(browserSessions.userId, user.id), liveWhere()))
+        .returning({ member: browserSessions.poolMember });
+      for (const row of ended) await requestWipe(tx, row.member, "opened another", "close");
+
+      const taken = await tx
+        .selectDistinct({ member: browserSessions.poolMember })
+        .from(browserSessions)
+        .where(liveWhere());
+      const busy = new Set(taken.map((row) => row.member));
+      const member = running.find((name) => !busy.has(name));
+      if (!member) {
+        return {
+          error: "Every browser is in use. One comes free as soon as somebody closes theirs.",
+        };
+      }
+
+      // The first minute is paid before the session exists. Otherwise someone with five tokens
+      // gets a link that dies ten seconds later, which looks broken instead of broke.
+      const balance = await debit(tx, user.id, upfront, "browser", { note: "browser rent: first minute" });
+
+      // Always from a clean browser, however the last session ended.
+      await requestWipe(tx, member, "session opened");
+
+      // Six digits can be taken already, so a few tries.
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const slot = newSlot((size) => randomBytes(size));
+        const [made] = await tx
+          .insert(browserSessions)
+          .values({
+            userId: user.id,
+            slot,
+            keyHash: createHash("sha256").update(key).digest("hex"),
+            poolMember: member,
+            expiresAt,
+            billedThrough: new Date(Date.now() + MINIMUM_MINUTES * 60_000),
+            lastActiveAt: new Date(),
+            tokensSpent: upfront,
+          })
+          .onConflictDoNothing()
+          .returning({ id: browserSessions.id });
+        if (made) return { url: `/u/${slot}/${key}/`, expiresAt: expiresAt.toISOString(), balance };
+      }
+      throw new Error("no free slot number"); // Undoes the charge too.
+    });
   } catch (error) {
     if (error instanceof InsufficientFunds) {
       return {
-        error: `The browser costs ${TOKENS_PER_MINUTE} tokens a minute, and you cannot cover the first one.`,
+        error: `The browser costs ${TOKENS_PER_MINUTE} tokens a minute, and you can't cover the first one.`,
       };
     }
-    throw error;
+    console.error("[browser] could not open one:", error);
+    return { error: "Could not open a browser just now. Nothing was charged." };
   }
-
-  // A session always starts from a clean browser. See requestWipe.
-  await requestWipe(member, "session opened");
-
-  const key = newKey((size) => randomBytes(size));
-  const keyHash = createHash("sha256").update(key).digest("hex");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  const billedThrough = new Date(Date.now() + MINIMUM_MINUTES * 60_000);
-
-  // The slot has a unique index over live sessions, so a collision is possible
-  // in principle. Retrying a handful of times is cheaper and clearer than
-  // holding a lock over a six-digit space that is almost entirely empty.
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const slot = newSlot((size) => randomBytes(size));
-
-    try {
-      await db.insert(browserSessions).values({
-        userId: user.id,
-        slot,
-        keyHash,
-        poolMember: member,
-        expiresAt,
-        billedThrough,
-        lastActiveAt: new Date(),
-        tokensSpent: upfront,
-      });
-
-      return {
-        url: `/u/${slot}/${key}/`,
-        expiresAt: expiresAt.toISOString(),
-        balance,
-      };
-    } catch {
-      continue;
-    }
-  }
-
-  // Every slot attempt collided, which is vanishingly unlikely — but the
-  // player has already paid for a session that does not exist, so give it back
-  // rather than keeping it.
-  await db
-    .transaction((tx) => credit(tx, user.id, upfront, "browser", { note: "browser refund" }))
-    .catch(() => {});
-
-  return { error: "Could not open a browser just now. Your tokens have been returned." };
 }
 
 export async function closeBrowser(): Promise<BrowserState> {
@@ -307,7 +246,7 @@ export async function closeBrowser(): Promise<BrowserState> {
   // Nothing of theirs is left in the browser for the next person.
   // 'close' rather than 'wipe': the browser shuts down rather than restarting
   // into an empty desktop nobody is looking at.
-  for (const row of ended) await requestWipe(row.member, "session closed", "close");
+  for (const row of ended) await requestWipe(db, row.member, "session closed", "close");
 
   return {};
 }
