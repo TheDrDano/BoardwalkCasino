@@ -1,4 +1,4 @@
-# The only door into the casino at home. The Cloudflare Tunnel ends here.
+# The only door into the casino at home. OSapi Home and the Cloudflare Tunnel both come in here.
 #
 #   OSapi   ->  /api/services/casino/api/*   the website's API
 #           ->  /api/services/casino/ws      the live games
@@ -10,7 +10,7 @@
 	admin off
 	auto_https off
 	servers {
-		# The tunnel is on this machine or this network, so what it says about the visitor counts.
+		# Both are on this machine or this network, so what they say about the visitor counts.
 		trusted_proxies static private_ranges
 	}
 }

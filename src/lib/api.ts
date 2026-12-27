@@ -21,6 +21,10 @@ const OFFLINE = "The casino is offline right now. Try again in a few minutes.";
 const GATEWAY_ERRORS: Record<string, string> = {
   home_offline: OFFLINE,
   home_auth_failed: OFFLINE,
+  home_part_missing: OFFLINE,
+  home_secret_wrong: OFFLINE,
+  home_not_allowed: OFFLINE,
+  backend_offline: OFFLINE,
   gateway_misconfigured: OFFLINE,
   access_check_failed: OFFLINE,
   access_denied: OFFLINE,

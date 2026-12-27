@@ -52,7 +52,7 @@ x-browser-env: &browser-env
     --disable-background-networking
 
 services:
-  # The door. The Cloudflare Tunnel points here, and nothing else has a port.
+  # The door. OSapi Home and the Cloudflare Tunnel come in here, and nothing else has a port.
   casino-gateway:
     <<: *app
     image: caddy:2.10-alpine
@@ -63,8 +63,7 @@ services:
     volumes:
       - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
-      # Plain HTTP, so only for cloudflared. If that runs on another machine, set CASINO_BIND to
-      # this machine's address on your network.
+      # Plain HTTP. In the firewall, let in only OSapi Home and the tunnel.
       - "${CASINO_BIND:-127.0.0.1}:${CASINO_PORT:-8090}:8080"
     networks: [casino-edge]
 

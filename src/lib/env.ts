@@ -21,7 +21,7 @@ export const env = {
   databaseUrl: required("DATABASE_URL", "postgres://casino:casino@localhost:5434/casino"),
 
   /** The address players use, on Cloudflare. Google sends people back here. */
-  appUrl: (process.env.CASINO_APP_URL ?? "http://localhost:8787").replace(/\/+$/, ""),
+  appUrl: (process.env.CASINO_APP_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
 
   /** Where rented browsers are served from. */
   browserUrl: (process.env.CASINO_BROWSER_URL ?? "https://b-casino.otmstudio.xyz").replace(/\/+$/, ""),

@@ -15,7 +15,7 @@ import postgres from "postgres";
 
 const API = "http://localhost:3030";
 /** What the API thinks its public address is. Google has to send people back there. */
-const SITE = (process.env.CASINO_APP_URL ?? "http://localhost:8787").replace(/\/+$/, "");
+const SITE = (process.env.CASINO_APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const DOMAIN = "test.example";
 
 const sql = postgres(process.env.DATABASE_URL ?? "postgres://casino:casino@localhost:5434/casino");
