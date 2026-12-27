@@ -23,8 +23,7 @@
     // OSapi's address, up to and including the path of this service's route.
     "GATEWAY_URL": "https://api.cdworks.us/api/services/casino"
   }
-  // Three more are secrets, in the dashboard under Settings, Variables and Secrets:
+  // One more is a secret, in the dashboard under Settings, Variables and Secrets:
   //   OSAPI_KEY    the key that OSapi's manager made for this site
-  //   MANAGE_TEAM  your Zero Trust team name, the part before .cloudflareaccess.com
-  //   MANAGE_AUD   the AUD tag of the Access application that protects /manage
+  // With MANAGE_TEAM and MANAGE_AUD, /manage also needs a login from Cloudflare Access.
 }

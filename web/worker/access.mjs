@@ -1,8 +1,8 @@
 /**
- * Checks that Cloudflare Access let someone in.
+ * Checks that Cloudflare Access let someone in. Only used when MANAGE_TEAM and MANAGE_AUD are set.
  *
- * Access protects an address, not a Worker. Without this check, the panel would be open on any
- * other address the Worker ever gets, or if the Access application is deleted by accident.
+ * Access protects an address, not a Worker. Without this check, someone could go around it on
+ * any other address the Worker ever gets.
  */
 
 const CLOCK_SKEW = 60;

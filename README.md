@@ -8,7 +8,7 @@ The pages are on Cloudflare. Everything that matters runs at home: the rules, th
 
 ![The lobby](docs/lobby.png)
 
-**Install it:** [follow the five steps](#set-it-up). The button for the Cloudflare part is in [step 4](#4-put-the-site-on-cloudflare).
+**Install it:** [follow the four steps](#set-it-up). The button for the Cloudflare part is in [step 3](#3-put-the-site-on-cloudflare).
 
 ## Contents
 
@@ -25,7 +25,7 @@ The pages are on Cloudflare. Everything that matters runs at home: the rules, th
 ```mermaid
 flowchart LR
   P([Player]) --> W
-  S([You]) -->|/manage, with your<br>Cloudflare login| W
+  S([You]) -->|/manage| W
   subgraph Cloudflare
     W["Pages and a small Worker<br>web/"] -->|key| O[OSapi]
   end
@@ -41,7 +41,7 @@ flowchart LR
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| `web/` | Cloudflare | The pages players see, and a Worker that passes `/api`, `/ws` and `/manage` on to OSapi. For `/manage` it checks your Cloudflare login first. |
+| `web/` | Cloudflare | The pages players see, and a Worker that passes `/api`, `/ws` and `/manage` on to OSapi. |
 | `casino-www` | Home | Sign-in, bets, balances and the operator panel |
 | `casino-realtime` | Home | Crash, live roulette, Hold'em, live blackjack and chat |
 | `casino-db` | Home | PostgreSQL, with a backup every night. It can't reach the internet, and the internet can't reach it. |
@@ -125,19 +125,7 @@ In OSapi's manager:
 > [!WARNING]
 > Never put the key in a file, a chat or a commit. If it was ever in one, revoke it and make a new one.
 
-### 3. Protect the operator panel
-
-The panel is at `https://casino.otmstudio.us/manage`. Cloudflare asks for your own login before anyone gets to see it.
-
-1. In **Zero Trust**, go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
-2. Add the public hostname `casino.otmstudio.us`, with the path `manage`.
-3. Add an **Allow** policy with only the email addresses of you and your staff.
-4. In the cookie settings, turn on **HTTP Only**, and save.
-5. Open the application again and copy its **Application Audience (AUD) Tag**. You need it in the next step.
-
-Without this, `/manage` stays closed. The site checks the login itself, so there is no way around it.
-
-### 4. Put the site on Cloudflare
+### 3. Put the site on Cloudflare
 
 If `casino.otmstudio.us` already goes somewhere else, such as to an older version, remove it from the tunnel and delete its DNS record first.
 
@@ -156,15 +144,9 @@ The button opens Cloudflare, where you connect this repository. It stays private
    | Root directory | Leave it empty, or `/` |
 
 3. Turn off builds for other branches, and select **Save and Deploy**. This also makes the address and its certificate.
-4. Open the Worker and go to **Settings**, then **Variables and Secrets**. Add these three with the type **Secret**, and deploy:
+4. Open the Worker and go to **Settings**, then **Variables and Secrets**. Add `OSAPI_KEY` with the type **Secret**, paste the key from step 2, and deploy.
 
-   | Name | What to paste |
-   | --- | --- |
-   | `OSAPI_KEY` | The key from step 2 |
-   | `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
-   | `MANAGE_AUD` | The AUD tag from step 3 |
-
-From now on, every change on `main` goes to the site by itself. Until the secrets are in, the site says the casino is closed.
+From now on, every change on `main` goes to the site by itself. Until the key is in, the site says the casino is closed.
 
 To use another address, change it in `wrangler.jsonc` and in `CASINO_APP_URL`. If your OSapi isn't at `api.cdworks.us`, change `GATEWAY_URL` in the first one too.
 
@@ -178,15 +160,15 @@ npm ci
 npx wrangler login
 npm run deploy:web
 npx wrangler secret put OSAPI_KEY
-npx wrangler secret put MANAGE_TEAM
-npx wrangler secret put MANAGE_AUD
 ```
 
 </details>
 
-Then open the panel and sign in with your casino account. The site and the panel share one sign-in, so if you're signed in on one, you are on the other.
+Then open `https://casino.otmstudio.us/manage` and sign in with the account from step 1. The site and the panel share one sign-in, so if you're signed in on one, you are on the other.
 
-### 5. Turn on Google sign-in
+Anyone can find the panel's sign-in page, so staff accounts need a long password that isn't used anywhere else. After 10 wrong tries, that address has to wait 10 minutes.
+
+### 4. Turn on Google sign-in
 
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and fill in the app's name and your email.
 2. Create a client of the type **Web application**.
@@ -195,6 +177,17 @@ Then open the panel and sign in with your casino account. The site and the panel
 5. Under **Audience**, publish the app. It only asks who someone is, so Google doesn't have to review it.
 
 The Google button appears by itself. Google never connects to an existing account just because the email matches: that player signs in with their password once and connects Google on their account page.
+
+### A second lock on the panel (optional)
+
+Cloudflare can ask for a login of its own before anyone even sees the panel's sign-in page.
+
+1. In **Zero Trust**, go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
+2. Add the public hostname `casino.otmstudio.us`, with the path `manage`.
+3. Add an **Allow** policy with only the email addresses of you and your staff. In the cookie settings, turn on **HTTP Only**, and save.
+4. In the Worker's **Variables and Secrets**, add two secrets: `MANAGE_TEAM`, the part of your team name before `.cloudflareaccess.com`, and `MANAGE_AUD`, the application's **AUD Tag**.
+
+With those two set, there's no way around it. To turn it off, remove both and the application.
 
 ### Rented browsers (optional)
 
@@ -259,7 +252,7 @@ The backups are on the same machine as the database. Copy them somewhere else no
 | Solo games work, live games don't connect | Update OSapi **and** OSapi Home to 0.10.0 or newer, and check that the route accepts `GET`. |
 | Google says `redirect_uri_mismatch` | The address in the Google console has to match `CASINO_APP_URL` exactly, with `/api/auth/google/callback` behind it. |
 | No sign-up code arrives | The panel's overview says if email isn't set up. The code is in `docker compose logs casino-www` until it is. |
-| "The operator panel is closed" | Cloudflare didn't ask for your login, or `MANAGE_TEAM` or `MANAGE_AUD` is wrong. Go through step 3 again, and set both in step 4 again. |
+| "Cloudflare Access has to let you in first" | Go through [the second lock](#a-second-lock-on-the-panel-optional) again, or remove `MANAGE_TEAM` and `MANAGE_AUD` from the Worker to use only the casino's sign-in. |
 
 ## Work on it
 

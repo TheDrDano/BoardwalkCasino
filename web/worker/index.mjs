@@ -42,10 +42,12 @@ export default {
     }
 
     const panel = url.pathname === "/manage" || url.pathname.startsWith("/manage/");
-    // Cloudflare never sends a request for "localhost" here, so that's only local development.
-    if (panel && url.hostname !== "localhost" && !(await accessAllows(request, env.MANAGE_TEAM, env.MANAGE_AUD))) {
+    // The panel has its own sign-in. A login from Cloudflare Access in front of it is a choice,
+    // and once either setting is there, nobody gets past without one.
+    const locked = Boolean(env.MANAGE_TEAM || env.MANAGE_AUD);
+    if (panel && locked && !(await accessAllows(request, env.MANAGE_TEAM, env.MANAGE_AUD))) {
       return new Response(
-        "The operator panel is closed. Cloudflare Access has to let you in first: see README.md, step 3.\n",
+        "Cloudflare Access has to let you in first. See \"A second lock on the panel\" in README.md.\n",
         { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }

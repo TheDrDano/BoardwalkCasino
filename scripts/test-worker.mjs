@@ -40,7 +40,7 @@ async function ask(path, { method = "GET", headers = {}, token, settings = env }
   return worker.fetch(new Request(SITE + path, { method, headers }), settings);
 }
 
-// --- the panel is closed without a login from Cloudflare Access
+// --- with Cloudflare Access set up, the panel is closed without a login from it
 const refused = async (why, options) => {
   assert.equal((await ask("/manage/users", options)).status, 403, why);
   assert.equal(home, null, `${why}: must not reach home`);
@@ -52,10 +52,16 @@ await refused("no signature", { token: await pass({}, { alg: "none" }) });
 await refused("another application", { token: await pass({ aud: ["other"] }) });
 await refused("another team", { token: await pass({ iss: "https://other.cloudflareaccess.com" }) });
 await refused("expired", { token: await pass({ exp: Date.now() / 1000 - 3_600 }) });
-await refused("not set up yet", { token: await pass(), settings: { ...env, MANAGE_AUD: undefined } });
+await refused("half set up", { token: await pass(), settings: { ...env, MANAGE_AUD: undefined } });
 assert.equal((await ask("/manage")).status, 403);
 
-// --- and open with one
+// --- without it, the panel's own sign-in at home decides
+const { MANAGE_TEAM, MANAGE_AUD, ...plain } = env;
+assert.equal((await ask("/manage/users", { settings: plain })).status, 200);
+assert.equal(home.url, "https://api.test/api/services/casino/manage/users");
+assert.equal((await ask("/manage", { method: "POST", settings: plain })).status, 403, "still only from this site");
+
+// --- with a login from Access it opens too
 const token = await pass();
 const page = await ask("/manage/users?q=amy", { token, headers: { referer: SITE } });
 assert.equal(page.status, 200);
