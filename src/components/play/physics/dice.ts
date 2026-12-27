@@ -259,6 +259,6 @@ export function lyingDice(digits: number[], width: number, depth: number): Pose[
   return digits.map((digit, i) => {
     const turn = lying(digit, [-0.12, 0.09, -0.06, 0.14][i]);
     const lowest = Math.min(...CORNERS.map((corner) => dot(turn[2], corner)));
-    return { x: width / 2 + (i - 1.5) * Math.min(2.4, (width - 2) / 3.2), y: depth / 2, z: -lowest, turn };
+    return { x: width / 2 + (i - 1.5) * Math.min(2.4, (width - 2.1) / 3), y: depth / 2, z: -lowest, turn };
   });
 }

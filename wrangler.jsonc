@@ -1,13 +1,13 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // The public site and its Worker, both in web/. The home server doesn't use this file.
-  "name": "boardwalk-casino",
+  "name": "boardwalkcasino",
   "main": "web/worker/index.mjs",
   // Wrangler builds the pages itself, so it doesn't matter which build command Cloudflare runs.
   "build": { "command": "npm run build:web", "watch_dir": "web/worker" },
   "compatibility_date": "2026-12-01",
   // The deploy makes this address, with its certificate. It's the only one.
-  "routes": [{ "pattern": "casino.otmstudio.us", "custom_domain": true }],
+  "routes": [{ "pattern": "casino.otmstudio.xyz", "custom_domain": true }],
   "workers_dev": false,
   // Otherwise `npm run preview:web` pretends to be the address above.
   "dev": { "host": "localhost:8787" },

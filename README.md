@@ -80,7 +80,7 @@ You need:
 - **A Linux machine at home** with [Docker](https://docs.docker.com/engine/install/), such as a VM. In these steps it's `192.168.1.50`.
 - **A [Resend](https://resend.com) account.** It sends new players their sign-up code.
 
-Players use `casino.otmstudio.us`, and the panel is at `casino.otmstudio.us/manage`.
+Players use `casino.otmstudio.xyz`, and the panel is at `casino.otmstudio.xyz/manage`.
 
 ### 1. Start the casino at home
 
@@ -127,14 +127,14 @@ In OSapi's manager:
 
 ### 3. Put the site on Cloudflare
 
-If `casino.otmstudio.us` already goes somewhere else, such as to an older version, remove it from the tunnel and delete its DNS record first.
+If `casino.otmstudio.xyz` already goes somewhere else, such as to an older version, remove it from the tunnel and delete its DNS record first.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://dash.cloudflare.com/?to=/:account/workers-and-pages/create)
 
 The button opens Cloudflare, where you connect this repository. It stays private, and nothing is copied.
 
 1. Select **GitHub**. If this repository isn't in the list, allow Cloudflare to use it on GitHub first. Then pick **BoardwalkCasino**.
-2. Enter `boardwalk-casino` as the name, exactly like that. Leave the rest as it is.
+2. Enter `boardwalkcasino` as the name, exactly like that. Leave the rest as it is.
 3. Turn off builds for other branches, and select **Save and Deploy**. This also makes the address and its certificate.
 4. Open the Worker and go to **Settings**, then **Variables and Secrets**. Add `OSAPI_KEY` with the type **Secret**, paste the key from step 2, and deploy.
 
@@ -156,7 +156,7 @@ npx wrangler secret put OSAPI_KEY
 
 </details>
 
-Then open `https://casino.otmstudio.us/manage` and sign in with the account from step 1. The site and the panel share one sign-in, so if you're signed in on one, you are on the other.
+Then open `https://casino.otmstudio.xyz/manage` and sign in with the account from step 1. The site and the panel share one sign-in, so if you're signed in on one, you are on the other.
 
 Anyone can find the panel's sign-in page, so staff accounts need a long password that isn't used anywhere else. After 10 wrong tries, that address has to wait 10 minutes.
 
@@ -164,7 +164,7 @@ Anyone can find the panel's sign-in page, so staff accounts need a long password
 
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and fill in the app's name and your email.
 2. Create a client of the type **Web application**.
-3. Under **Authorized redirect URIs**, add `https://casino.otmstudio.us/api/auth/google/callback`.
+3. Under **Authorized redirect URIs**, add `https://casino.otmstudio.xyz/api/auth/google/callback`.
 4. Put the client ID and secret in `.env`, and run `docker compose up -d`.
 5. Under **Audience**, publish the app. It only asks who someone is, so Google doesn't have to review it.
 
@@ -175,7 +175,7 @@ The Google button appears by itself. Google never connects to an existing accoun
 Cloudflare can ask for a login of its own before anyone even sees the panel's sign-in page.
 
 1. In **Zero Trust**, go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
-2. Add the public hostname `casino.otmstudio.us`, with the path `manage`.
+2. Add the public hostname `casino.otmstudio.xyz`, with the path `manage`.
 3. Add an **Allow** policy with only the email addresses of you and your staff. In the cookie settings, turn on **HTTP Only**, and save.
 4. In the Worker's **Variables and Secrets**, add two secrets: `MANAGE_TEAM`, the part of your team name before `.cloudflareaccess.com`, and `MANAGE_AUD`, the application's **AUD Tag**.
 
@@ -191,7 +191,7 @@ docker compose --profile browsers up -d --build --remove-orphans
 
 Your memory is the real limit. A browser that nobody rents is switched off and uses about 50 MB. One in use takes about 1 GB, and 2 GB at most (`CASINO_BROWSER_MEMORY`). With less than 1.5 GB free, players are told to try again later, so the casino itself keeps running.
 
-In your Cloudflare Tunnel, add the hostname `b-casino.otmstudio.us` with the service `http://192.168.1.50:8090`, and set it as `CASINO_BROWSER_HOST`. The old name, `b-casino.otmstudio.xyz`, is also in `browser/policies` and `docker-compose.yml`, so change it there too.
+In your Cloudflare Tunnel, add the hostname `b-casino.otmstudio.xyz` with the service `http://192.168.1.50:8090`, using your own `CASINO_BIND` address. Leave **HTTP Host Header** empty. If the hostname already goes to an older version, change it there. For another name, set `CASINO_BROWSER_HOST`, and change it in `browser/policies` and `docker-compose.yml` too.
 
 ## Move your players from the old version
 
