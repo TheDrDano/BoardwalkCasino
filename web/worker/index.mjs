@@ -45,7 +45,7 @@ export default {
     // Cloudflare never sends a request for "localhost" here, so that's only local development.
     if (panel && url.hostname !== "localhost" && !(await accessAllows(request, env.MANAGE_TEAM, env.MANAGE_AUD))) {
       return new Response(
-        "The operator panel is closed. Cloudflare Access has to let you in first: see README.md, step 4.\n",
+        "The operator panel is closed. Cloudflare Access has to let you in first: see README.md, step 3.\n",
         { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
