@@ -10,10 +10,12 @@ import { lyingDice } from "@/components/play/physics/dice";
 import { RouletteWheel } from "@/components/play/roulette-wheel";
 import { useStage, type Paint } from "@/components/play/stage";
 import { PlayingCard } from "@/components/ui";
+import { useMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /** The pier with now and then a firework, behind the first words of the lobby. */
 export function PierScene() {
+  const moving = useMotion();
   const bursts = useRef<Array<{ x: number; y: number; at: number; size: number }>>([]);
   const { canvas, repaint } = useStage((ctx, w, h) => {
     const now = performance.now();
@@ -32,7 +34,7 @@ export function PierScene() {
   });
 
   useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (moving !== "full") return;
     let request = 0;
     let seen = false;
     let last = 0;
@@ -62,7 +64,7 @@ export function PierScene() {
       cancelAnimationFrame(request);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [moving]);
 
   return <canvas ref={canvas} className="absolute inset-0 h-full w-full" aria-hidden />;
 }
@@ -123,7 +125,7 @@ const night: (rocket: boolean) => Paint = (rocket) => (ctx, w, h) => {
 const wheel = (
   <Cloth>
     <div className="absolute left-1/2 top-3 w-60 -translate-x-1/2">
-      <RouletteWheel spin={null} className="w-60" idleLabel="" />
+      <RouletteWheel spin={null} className="w-60" idleLabel="" parked />
     </div>
   </Cloth>
 );

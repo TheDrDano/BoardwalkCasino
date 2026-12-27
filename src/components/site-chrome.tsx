@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { ChatPanel } from "@/components/chat-panel";
 import { useRealtime } from "@/components/realtime-provider";
@@ -11,6 +11,7 @@ import { Chat, Logo } from "@/components/icons";
 import { Icon } from "@/components/icons";
 import { LevelPip } from "@/components/level-badge";
 import { Avatar, Button, Chips } from "@/components/ui";
+import { MOTIONS, setMotion, useMotion, type Motion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { MAKER } from "@shared/maker.mjs";
 
@@ -234,6 +235,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             <Link href="/about" className="hover:text-ink">
               About
             </Link>
+            <MotionChoice />
             <span>
               A{" "}
               <a href={MAKER.url} target="_blank" rel="noopener" className="font-bold underline hover:text-ink">
@@ -245,5 +247,35 @@ export function SiteChrome({ children }: { children: ReactNode }) {
         </div>
       </footer>
     </div>
+  );
+}
+
+const MOTION_LABELS: Record<Motion, string> = {
+  full: "Everything",
+  calm: "Games only",
+  off: "Off",
+};
+
+function MotionChoice() {
+  const chosen = useMotion();
+  useEffect(() => {
+    document.documentElement.dataset.motion = chosen;
+  }, [chosen]);
+
+  return (
+    <label className="hover:text-ink">
+      Animations:{" "}
+      <select
+        value={chosen}
+        onChange={(event) => setMotion(event.target.value as Motion)}
+        className="cursor-pointer rounded bg-transparent font-bold underline"
+      >
+        {MOTIONS.map((one) => (
+          <option key={one} value={one}>
+            {MOTION_LABELS[one]}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

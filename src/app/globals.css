@@ -147,10 +147,9 @@ body {
 /* ==========================================================================
    Motion
 
-   Every animation below is decorative. Anything that CARRIES INFORMATION — the
-   crash curve, a card being dealt, the roulette wheel landing — is driven by
-   server state in the components, so it still happens under
-   prefers-reduced-motion. What stops is the bounce, not the game.
+   How much moves is the visitor's choice, in the footer: see lib/motion.ts.
+   Calm stops the decoration and leaves the game: cards are still dealt. Off
+   stops everything.
    ========================================================================== */
 
 @keyframes pulse-glow {
@@ -221,11 +220,7 @@ body {
 .animate-turn { animation: turn 0.55s cubic-bezier(0.3, 0.1, 0.3, 1) both; }
 .animate-pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-rise,
-  .animate-pop,
-  .animate-deal,
-  .animate-turn,
+:root:is([data-motion="calm"], [data-motion="off"]) {
   .animate-pulse-glow,
   .animate-quake,
   .animate-bulb {
@@ -234,6 +229,15 @@ body {
   .animate-grain,
   .animate-blast {
     display: none;
+  }
+}
+
+:root[data-motion="off"] {
+  .animate-rise,
+  .animate-pop,
+  .animate-deal,
+  .animate-turn {
+    animation: none;
   }
   * {
     transition-duration: 0.01ms !important;

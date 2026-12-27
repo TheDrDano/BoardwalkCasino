@@ -2,14 +2,15 @@
 
 import { useRef, useState } from "react";
 
-import { HUB, RING, ROTOR, spinTo, STUD_RADIUS, STUDS, TRACK, BALL, type Spinning } from "@/components/play/physics/roulette";
+import { HUB, IDLE, RING, ROTOR, spinTo, STUD_RADIUS, STUDS, TRACK, BALL, type Spinning } from "@/components/play/physics/roulette";
 import { usePlayback } from "@/components/play/stage";
 import { cn } from "@/lib/utils";
 import { pocketColor, WHEEL_ORDER } from "@shared/roulette.mjs";
 
 /**
  * The wheel. The bowl stands still, and the wheel turns in it one way while the ball runs the
- * other way. See physics/roulette.ts for how the ball moves.
+ * other way. See physics/roulette.ts for how the ball moves. Between spins the wheel goes on
+ * turning, with the last ball in its pocket.
  *
  * The server has already decided the pocket. Nothing here can change it: if the animation is
  * skipped or the tab is in the background, the result is the same.
@@ -19,8 +20,6 @@ const SLICE = 360 / WHEEL_ORDER.length;
 
 /** Someone can come in halfway through a live spin. They see the last part of one this long. */
 const SHORTEST_MS = 6_500;
-/** How long the wheel goes on turning after that. */
-const COAST_MS = 5_000;
 
 const FILL = {
   green: "var(--color-table-green)",
@@ -56,36 +55,50 @@ export function RouletteWheel({
   spin,
   className,
   idleLabel = "Place your bets",
+  parked = false,
 }: {
   /** The current or last spin, or null before the first one. */
   spin: Spin | null;
   /** Its width. It's as high as it is wide. */
   className: string;
   idleLabel?: string;
+  /** For a picture of a wheel. */
+  parked?: boolean;
 }) {
   const [landed, setLanded] = useState<string | null>(null);
   const rotor = useRef<SVGSVGElement>(null);
   const ball = useRef<SVGGElement>(null);
   const shadow = useRef<SVGCircleElement>(null);
-  const run = useRef<{ id: string; motion: Spinning } | null>(null);
-  /** How far the wheel is turned. A new spin goes on from here. */
+  const run = useRef<{ id: string; motion: Spinning | null; from: number } | null>(null);
+  /** How far the wheel is turned, and how quickly it turns. A new spin goes on from here. */
   const turned = useRef(0);
+  const speed = useRef(IDLE);
 
   const duration = spin?.durationMs ?? 0;
   const whole = Math.max(duration, SHORTEST_MS);
 
+  const id = spin?.id ?? "waiting";
+
   usePlayback(
-    spin?.id,
-    duration + COAST_MS,
+    parked ? undefined : id,
+    Infinity,
     (elapsed) => {
-      if (run.current?.id !== spin!.id) {
-        const pocket = WHEEL_ORDER.indexOf(spin!.pocket);
-        run.current = { id: spin!.id, motion: spinTo(pocket, turned.current, whole / 1000) };
+      if (run.current?.id !== id) {
+        const motion = spin
+          ? spinTo(WHEEL_ORDER.indexOf(spin.pocket), turned.current, speed.current, whole / 1000)
+          : null;
+        run.current = { id, motion, from: turned.current };
       }
-      const { motion } = run.current!;
+      const { motion, from } = run.current!;
       const time = (whole - duration + elapsed) / 1000;
-      turned.current = motion.wheelAt(time);
+      const wheelAt = (at: number) => (motion ? motion.wheelAt(at) : from + IDLE * at);
+      turned.current = wheelAt(time);
+      speed.current = (wheelAt(time + 0.01) - turned.current) / 0.01;
       rotor.current!.style.transform = `rotate(${turned.current}rad)`;
+      if (!spin || !motion) {
+        ball.current!.style.visibility = "hidden";
+        return;
+      }
 
       const spot = motion.ballAt(time);
       const x = Math.sin(spot.angle) * spot.radius;
@@ -95,7 +108,7 @@ export function RouletteWheel({
       ball.current!.setAttribute("transform", `translate(${f(x)} ${f(y)}) scale(${f(1 + spot.lift * 0.025)})`);
       shadow.current!.setAttribute("cx", f(1 + spot.lift * 0.35));
       shadow.current!.setAttribute("cy", f(1.4 + spot.lift * 0.5));
-      if (elapsed >= duration) setLanded(spin!.id);
+      if (elapsed >= duration && landed !== spin.id) setLanded(spin.id);
     },
     duration,
   );

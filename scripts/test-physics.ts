@@ -1,6 +1,6 @@
 /** The dice and the Plinko ball have to end where the server said, and look right on the way. */
 import { apply, poseAt, SIDES, throwDice } from "@/components/play/physics/dice";
-import { HUB, RING, spinTo } from "@/components/play/physics/roulette";
+import { HUB, IDLE, RING, spinTo } from "@/components/play/physics/roulette";
 import { BALL, ballAt, dropBall, PEG, pegsIn, pegX, ROW_HEIGHT, slotX } from "@/components/play/physics/plinko";
 
 let checks = 0;
@@ -82,7 +82,9 @@ for (let n = 0; n < 37 * 8; n += 1) {
   const seconds = n % 2 ? 6 : 8;
   const wheelNow = Math.random() * 100;
   const started = performance.now();
-  const run = spinTo(pocket, wheelNow, seconds);
+  // From between two spins, and straight after another one.
+  const speedNow = [IDLE, 2.6, 1.7][n % 3];
+  const run = spinTo(pocket, wheelNow, speedNow, seconds);
   slowest = Math.max(slowest, performance.now() - started);
 
   check("the wheel starts where it was", Math.abs(run.wheelAt(0) - wheelNow) < 1e-9);
@@ -91,6 +93,16 @@ for (let n = 0; n < 37 * 8; n += 1) {
     const inWheel = (((ball.angle - run.wheelAt(time)) % circle) + circle) % circle;
     check(`lies in pocket ${pocket}`, Math.floor((inWheel / circle) * 37) === pocket && ball.radius < RING && ball.radius > HUB);
   }
+  // It never stops or turns back, and never jerks.
+  let speed = speedNow;
+  for (let time = 0; time < seconds + 15; time += 1 / 60) {
+    const now = (run.wheelAt(time + 1 / 60) - run.wheelAt(time)) * 60;
+    check("the wheel keeps turning", now > IDLE * 0.75 && now < 3.2);
+    check("the wheel doesn't jerk", Math.abs(now - speed) < 0.06);
+    speed = now;
+  }
+  check("it's back to its usual speed", Math.abs(speed - IDLE) < 0.02);
+
   let before = run.ballAt(0);
   for (let time = 0; time < seconds + 1; time += 1 / 600) {
     const ball = run.ballAt(time);
@@ -100,6 +112,20 @@ for (let n = 0; n < 37 * 8; n += 1) {
     );
     check("the ball doesn't jump", moved < 5.5);
     before = ball;
+  }
+}
+// The same number never comes the same way twice, so there's nothing to learn from an old spin.
+for (let pocket = 0; pocket < 37; pocket += 1) {
+  const spins = Array.from({ length: 12 }, () => spinTo(pocket, 0, IDLE, 6.5));
+  const starts = spins.map((spin) => spin.ballAt(0).angle % circle);
+  const middles = spins.map((spin) => spin.ballAt(4.5));
+  for (let a = 0; a < spins.length; a += 1) {
+    for (let b = 0; b < a; b += 1) {
+      check(
+        `two spins to ${pocket} differ`,
+        Math.abs(starts[a] - starts[b]) > 1e-6 && Math.abs(middles[a].angle - middles[b].angle) > 1e-6,
+      );
+    }
   }
 }
 console.log(`Physics: ${checks.toLocaleString("en-US")} checks passed. The slowest took ${slowest.toFixed(0)} ms.`);

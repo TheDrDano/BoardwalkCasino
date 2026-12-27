@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { color, usePlayback, useStage } from "@/components/play/stage";
 import { Chips } from "@/components/ui";
+import { motion } from "@/lib/motion";
 
 const LAST_MS = 2_600;
 /** From this many times the stake it gets a sign as well. */
@@ -78,7 +79,7 @@ export function Celebrate({ win }: { win: { id: string; multiplier: number; prof
         }),
       };
     }
-    clock.current = elapsed;
+    clock.current = motion() === "full" ? elapsed : LAST_MS;
     repaint();
     if (elapsed >= LAST_MS) setOver(win!.id);
   });

@@ -23,9 +23,14 @@ const G = 2450;
 const SLOPE = 0.3;
 const STEP = 1 / 600;
 const CIRCLE = Math.PI * 2;
-/** The wheel takes between these many seconds to get up to speed. */
-const SHORTEST_START = 0.3;
-const LONGEST_START = 1.4;
+/** How quickly the wheel turns between spins, in radians a second. It never stops. */
+export const IDLE = 0.9;
+/** How many seconds the dealer needs to bring it up to speed. */
+const PUSH = 1.2;
+/** And how gradually it slows down again. */
+const SLOWING = 2.2;
+/** The ball is on the track for at least this long. */
+const ROUNDS = 2.4;
 const SLICE = CIRCLE / POCKETS;
 
 const positive = (angle: number) => ((angle % CIRCLE) + CIRCLE) % CIRCLE;
@@ -164,11 +169,13 @@ function comeDown(start: number, turning: number, from: number, random: () => nu
 /**
  * @param pocket which one to end in, counted clockwise from zero.
  * @param wheelNow how far the wheel is turned at the moment.
+ * @param speedNow how quickly it's turning.
  * @param seconds when the ball has to lie still.
  */
 export function spinTo(
   pocket: number,
   wheelNow: number,
+  speedNow: number,
   seconds: number,
   random: () => number = Math.random,
 ): Spinning {
@@ -177,38 +184,44 @@ export function spinTo(
     const down = comeDown(random() * CIRCLE, turning, random() * CIRCLE, random);
     if (!down || down.pocket !== pocket) continue;
     const leavesAt = seconds - down.time;
-    if (leavesAt < LONGEST_START + 0.2) continue;
+    if (leavesAt < ROUNDS) continue;
 
     // Now the wheel has to be where this run had it when the ball left the track. The bowl looks
-    // the same every eighth of a turn, so the run may be turned by that, and what's left over is
-    // in how quickly the wheel gets going. One of the eight always fits.
-    for (let eighth = 0; eighth < STUDS; eighth += 1) {
-      const turned = (eighth * CIRCLE) / STUDS;
-      const latest = wheelNow + turning * (leavesAt - SHORTEST_START / 2);
-      const early = positive(latest - (down.wheel + turned));
-      const start = SHORTEST_START + (2 * early) / turning;
-      if (start > LONGEST_START) continue;
+    // the same every eighth of a turn, so the run may be turned by that. What's left over is at
+    // most a sixteenth, and the wheel makes that up so gradually that nobody sees it.
+    const eighth = CIRCLE / STUDS;
+    const pushed = wheelNow + turning * leavesAt - ((turning - speedNow) * PUSH) / 2;
+    const turned = Math.round((pushed - down.wheel) / eighth) * eighth;
+    const extra = down.wheel + turned - pushed;
 
-      const wheelAt = (time: number) => {
-        if (time <= 0) return wheelNow;
-        if (time < start) return wheelNow + (turning * time * time) / (2 * start);
-        const after = Math.max(0, time - seconds);
-        return wheelNow + turning * (time - after - start / 2 + 1.1 * (1 - Math.exp(-after / 1.1)));
-      };
-      return {
-        wheelAt,
-        ballAt(time) {
-          if (time < leavesAt) {
-            const back = onTrack(LEAVING, leavesAt - Math.max(0, time));
-            return { angle: down.from + turned + back, radius: TRACK, lift: 0 };
-          }
-          const spot = down.points[Math.floor((time - leavesAt) / STEP)];
-          if (spot) return { ...spot, angle: spot.angle + turned };
-          const last = down.points[down.points.length - 1];
-          return { angle: wheelAt(time) + down.carried, radius: last.radius, lift: 0 };
-        },
-      };
-    }
+    const wheelAt = (time: number) => {
+      if (time <= 0) return wheelNow;
+      const push = Math.min(time, PUSH);
+      const after = Math.max(0, time - seconds);
+      const part = Math.min(1, time / leavesAt);
+      return (
+        wheelNow +
+        speedNow * push +
+        ((turning - speedNow) * push * push) / (2 * PUSH) +
+        turning * (time - push - after) +
+        extra * part * part * (3 - 2 * part) +
+        IDLE * after +
+        (turning - IDLE) * SLOWING * (1 - Math.exp(-after / SLOWING))
+      );
+    };
+    return {
+      wheelAt,
+      ballAt(time) {
+        if (time < leavesAt) {
+          const back = onTrack(LEAVING, leavesAt - Math.max(0, time));
+          return { angle: down.from + turned + back, radius: TRACK, lift: 0 };
+        }
+        const spot = down.points[Math.floor((time - leavesAt) / STEP)];
+        if (spot) return { ...spot, angle: spot.angle + turned };
+        const last = down.points[down.points.length - 1];
+        return { angle: wheelAt(time) + down.carried, radius: last.radius, lift: 0 };
+      },
+    };
   }
   throw new Error("no spin found");
 }

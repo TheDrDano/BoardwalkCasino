@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { drawBurst, drawNight, drawRocket, drawSparks, PIER } from "@/components/play/night";
 import { useStage } from "@/components/play/stage";
+import { motion } from "@/lib/motion";
 
 /** Up to here the rocket crosses the picture. After that it stays put and the sky moves. */
 const CROSSED = Math.log(3);
@@ -108,7 +109,7 @@ export function CrashSky({
   latest.current = { phase, multiplier };
 
   useEffect(() => {
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = motion() === "off";
     let request = 0;
     let before = performance.now();
     const next = (now: number) => {

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ArtDefs, SlotSymbol } from "@/components/play/art";
 import { SLOTS_SPIN_MS, slotsFreeSpinMs, SLOTS_BONUS_MS, type BoardProps } from "@/components/play/solo-game";
+import { motion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { LINES, SYMBOLS } from "@shared/slots.mjs";
 
@@ -72,7 +73,7 @@ function Reel({
 
   useLayoutEffect(() => {
     if (shown.passing.length === 0) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (motion() === "off") return;
     const at = (items: number) => `translateY(${(-items / all.length) * 100}%)`;
     const animation = strip.current!.animate(
       [

@@ -2,14 +2,16 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { motion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /**
- * Runs `frame` with the milliseconds since `id` changed, until `ms` have passed.
+ * Runs `frame` with the milliseconds since `id` changed, until `ms` have passed. That can be
+ * never: the roulette wheel goes on turning.
  *
  * The clock is the real one, so a tab that was in the background is right again as soon as you
- * look at it. Someone who asked for less motion only gets the last frame, at `resultAt`: the
- * moment everybody else sees the result.
+ * look at it. With motion off there's only the last frame, at `resultAt`: the moment everybody
+ * else sees the result.
  */
 export function usePlayback(
   id: string | undefined,
@@ -24,8 +26,9 @@ export function usePlayback(
 
   useEffect(() => {
     if (id === undefined) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const timer = setTimeout(() => latest.current(ms), resultAt);
+    const last = Number.isFinite(ms) ? ms : resultAt;
+    if (motion() === "off") {
+      const timer = setTimeout(() => latest.current(last), resultAt);
       return () => clearTimeout(timer);
     }
     const started = performance.now();
@@ -33,6 +36,10 @@ export function usePlayback(
       // The page can already be drawing the next bet, with this effect not stopped yet.
       if (newest.current !== id) return;
       const elapsed = performance.now() - started;
+      if (motion() === "off") {
+        latest.current(Math.max(last, Math.min(elapsed, ms)));
+        return;
+      }
       latest.current(Math.min(elapsed, ms));
       if (elapsed < ms) request = requestAnimationFrame(next);
     });
