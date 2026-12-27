@@ -5,7 +5,9 @@ const nextConfig: NextConfig = {
   // Only what the server needs, for the Docker image.
   output: "standalone",
   outputFileTracingRoot: import.meta.dirname,
+  // Don't let Next write notes for AI tools into the repo.
   agentRules: false,
+  experimental: { agentUpgrade: false },
 };
 
 export default nextConfig;

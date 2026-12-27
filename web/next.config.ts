@@ -13,7 +13,9 @@ const dev = process.env.NODE_ENV === "development";
  */
 const nextConfig: NextConfig = {
   output: dev ? undefined : "export",
+  // Don't let Next write notes for AI tools into the repo.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   outputFileTracingRoot: root,
   // Components, styles and shared rules live next to this folder, not in it.
   turbopack: { root },

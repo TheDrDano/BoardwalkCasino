@@ -30,7 +30,8 @@
     "test:email": "node scripts/test-email.mjs",
     "test:overlay": "node scripts/test-overlay.mjs",
     "test:roulette": "node scripts/test-roulette.mjs",
-    "test:live": "node scripts/test-live.mjs"
+    "test:live": "node scripts/test-live.mjs",
+    "test:accounts": "node scripts/test-accounts.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

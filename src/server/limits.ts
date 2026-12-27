@@ -80,8 +80,15 @@ export function limitSignUp(headers: Headers) {
   hit(`signup:${clientIp(headers)}`, 6, 15 * MINUTE);
 }
 
-export function limitGoogle(headers: Headers) {
-  hit(`google:${clientIp(headers)}`, 20, 5 * MINUTE);
+/** Says no instead of throwing, because the browser is on its way to a page here. */
+export function googleAllowed(headers: Headers): boolean {
+  try {
+    // Leaving for Google and coming back each count.
+    hit(`google:${clientIp(headers)}`, 60, 5 * MINUTE);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Password checks by someone who is signed in already, such as deleting the account. */

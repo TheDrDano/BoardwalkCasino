@@ -34,6 +34,7 @@ export const disconnectGoogle = submit("/api/auth/google", "DELETE");
 /** What /api/auth/google/callback puts in the address when it couldn't sign someone in. */
 export const GOOGLE_ERRORS: Record<string, string> = {
   google_off: "Google sign-in isn't set up here yet.",
+  google_busy: "Too many tries. Wait a few minutes and try again.",
   google_expired: "That Google sign-in took too long. Try again.",
   google_cancelled: "Google sign-in was cancelled.",
   google_failed: "Google sign-in didn't go through. Try again.",

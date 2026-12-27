@@ -12,7 +12,7 @@ import {
   signInWithGoogle,
   stateMatches,
 } from "@/server/google";
-import { limitGoogle } from "@/server/limits";
+import { googleAllowed } from "@/server/limits";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,8 @@ export const GET = route(async (request) => {
     return response;
   };
 
-  limitGoogle(request.headers);
+  if (!googleAllowed(request.headers)) return go("/login?error=google_busy");
+
   const params = new URL(request.url).searchParams;
   const attempt = readAttempt((await cookies()).get(GOOGLE_COOKIE)?.value);
   if (!attempt || !stateMatches(attempt.state, params.get("state"))) {
