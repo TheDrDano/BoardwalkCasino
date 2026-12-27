@@ -1,0 +1,19 @@
+{
+  // Test config for the engine harness.
+  //
+  // The engines all `import "server-only"`, which throws outside a React Server
+  // Component — correct in production, fatal for a plain-node test runner. This
+  // maps that import to an empty stub so the engines can be exercised directly.
+  //
+  // A SEPARATE FILE rather than a path in the main tsconfig: adding the alias
+  // there would disable the server-only guard for the real build too, which is
+  // the guard that keeps the database URL out of the browser bundle.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@shared/*": ["./shared/*"],
+      "server-only": ["./scripts/stub-server-only.ts"]
+    }
+  }
+}

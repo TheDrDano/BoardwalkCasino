@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!--
+    Boardwalk's mark: a low sun over three boards of the pier.
+
+    Drawn to hold up at 16px, which is the only size that matters for a favicon:
+    no thin strokes, no gradients, and the sun is a solid disc rather than an
+    outline so it does not vanish when the browser scales it down. The stripes
+    are deliberately chunky for the same reason.
+
+    Filled with explicit colours rather than currentColor — a favicon has no
+    inheriting context, and the tab strip is not the page.
+  -->
+  <rect width="32" height="32" rx="7" fill="#1b2340" />
+  <circle cx="16" cy="13" r="6.6" fill="#ff8a5c" />
+  <g stroke="#ffd166" stroke-width="2.4" stroke-linecap="round">
+    <path d="M4.5 22.5h23" />
+    <path d="M6.5 26h19" />
+    <path d="M9.5 29.5h13" />
+  </g>
+</svg>

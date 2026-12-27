@@ -1,0 +1,32 @@
+# Local Postgres for `npm run dev`.
+#
+# Port 5434 on the host: 5432 is OTM's, and Charter's dev database already took
+# 5433. This is a SEPARATE stack from docker-compose.yml with its own volume;
+# the two are not meant to run against each other.
+#
+#   npm run db:up && npm run db:migrate && npm run db:seed
+#   npm run dev          # website on 3030
+#   npm run dev:realtime # live games on 3031
+
+services:
+  casino-dev-db:
+    image: postgres:17-alpine
+    container_name: casino-dev-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: casino
+      POSTGRES_PASSWORD: casino
+      POSTGRES_DB: casino
+    ports:
+      - "5434:5432"
+    volumes:
+      - casino-dev-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U casino -d casino"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  casino-dev-db-data:
+    name: casino-dev-db-data

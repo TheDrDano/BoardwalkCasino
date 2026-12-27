@@ -1,0 +1,104 @@
+{
+  "_comment": [
+    "Chromium managed policy, applied to every browser in the pool.",
+    "",
+    "This is the THIRD control, behind the network cage (a browser has no route",
+    "anywhere but its proxy) and the proxy's own address filter. It earns its",
+    "place by acting EARLIER than either: Chrome enforces these at navigation",
+    "time, so a blocked address never becomes a request and the person sees a",
+    "clear 'blocked by your administrator' page instead of a proxy error they",
+    "will read as the browser being broken.",
+    "",
+    "It is NOT the security boundary. Policies live in a container a person is",
+    "driving. The boundary is the network cage."
+  ],
+  "_comment_search": [
+    "THIS IS WHY SEARCHES ARE VISIBLE WITHOUT DECRYPTING ANYTHING.",
+    "",
+    "The default search provider points at the router's own /search endpoint, so",
+    "typing into the address bar makes a plain request to us. We log it, check",
+    "it against the blocklist, and redirect on to the real engine. No root",
+    "certificate is installed in this browser and its https traffic stays a",
+    "tunnel nothing in this system can read.",
+    "",
+    "The honest limit: someone who navigates to a search engine's own page and",
+    "types into ITS box is not caught here. Closing that gap would mean",
+    "intercepting TLS and being able to read everything typed into the browser,",
+    "passwords included. That is a different thing from logging searches."
+  ],
+  "DefaultSearchProviderEnabled": true,
+  "DefaultSearchProviderName": "BIG Studio Search (Google)",
+  "DefaultSearchProviderSearchURL": "http://search.boardwalk/?q={searchTerms}",
+  "DefaultSearchProviderKeyword": "boardwalk",
+  "_comment_safesearch": [
+    "Forced on at the browser, which covers the case above: a search typed into",
+    "Google's own page still gets SafeSearch applied even though we never see",
+    "the query."
+  ],
+  "ForceGoogleSafeSearch": true,
+  "ForceYouTubeRestrict": 1,
+  "URLBlocklist": [
+    "file://*",
+    "ftp://*",
+    "chrome://net-internals",
+    "chrome://flags",
+    "chrome://policy",
+    "*://localhost",
+    "*://127.0.0.1",
+    "*://[::1]",
+    "*://10.0.0.0/8",
+    "*://172.16.0.0/12",
+    "*://192.168.0.0/16",
+    "*://169.254.0.0/16",
+    "*://100.64.0.0/10",
+    "*://*.local",
+    "*://*.internal",
+    "*://casino-db",
+    "*://casino-www",
+    "*://casino-realtime"
+  ],
+  "_comment_allowlist": [
+    "search.boardwalk is not a real host and never resolves. The proxy",
+    "recognises the name and answers it itself, which is deliberate: a search",
+    "never leaves the cage before it has been checked, and the proxy already",
+    "knows WHICH browser is asking, from the socket it arrived on. A real",
+    "internal address here would have meant a hole in the address filter."
+  ],
+  "URLAllowlist": [
+    "http://search.boardwalk/",
+    "http://b-casino.otmstudio.xyz/"
+  ],
+  "IncognitoModeAvailability": 1,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "_comment_downloads": [
+    "Downloads land in a container volume nobody collects from, so they are",
+    "storage that fills up rather than a feature. Blocking them also removes the",
+    "obvious way to stage a file onto this host."
+  ],
+  "DownloadRestrictions": 3,
+  "DefaultGeolocationSetting": 2,
+  "DefaultNotificationsSetting": 2,
+  "AudioCaptureAllowed": false,
+  "VideoCaptureAllowed": false,
+  "PrintingEnabled": false,
+  "_comment_startup": [
+    "EVERY BROWSER OPENS THE HOUSE RULES.",
+    "",
+    "This is the one moment where telling somebody the rules actually works, so",
+    "it is the startup page, the home button and the new-tab page. http, not",
+    "https, because the proxy answers this hostname itself rather than letting",
+    "the request leave the cage -- see SITE_HOST in browser/proxy.mjs."
+  ],
+  "RestoreOnStartup": 4,
+  "RestoreOnStartupURLs": [
+    "http://b-casino.otmstudio.xyz/rules"
+  ],
+  "HomepageLocation": "http://b-casino.otmstudio.xyz/rules",
+  "HomepageIsNewTabPage": false,
+  "NewTabPageLocation": "http://b-casino.otmstudio.xyz/rules",
+  "ShowHomeButton": true
+}

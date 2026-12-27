@@ -1,0 +1,268 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, type ReactNode } from "react";
+
+import { ChatPanel } from "@/components/chat-panel";
+import { useRealtime } from "@/components/realtime-provider";
+import { Chat, Logo } from "@/components/icons";
+import { Icon } from "@/components/icons";
+import { LevelPip } from "@/components/level-badge";
+import { Avatar, Button, Chips } from "@/components/ui";
+import { cn } from "@/lib/utils";
+
+/**
+ * The frame every page sits in: header, nav, live chat rail.
+ *
+ * Client-side because the balance and the presence count come off the
+ * WebSocket and change several times a second. The user prop is the
+ * server-rendered starting point, so the header is correct on first paint
+ * rather than flashing a signed-out state while the socket connects.
+ */
+
+type ChromeUser = {
+  id: string;
+  username: string;
+  role: string;
+  balance: number;
+  avatarHue: number;
+  avatarKey: string | null;
+  totalWagered: number;
+  levelOverride: number | null;
+};
+
+/**
+ * The nav, shared by the desktop row and the phone bar.
+ *
+ * ==========================================================================
+ * THERE WAS NO NAVIGATION AT ALL ON A PHONE.
+ * ==========================================================================
+ *
+ * The row below is `hidden md:flex`, and nothing replaced it under that
+ * breakpoint — so on a phone every page had a logo, a balance, and no way to
+ * reach any other page. Not just the browser: the lobby, the games, the
+ * rewards, all of it, reachable only by typing a URL.
+ *
+ * The bar at the bottom of this file is the fix. A bottom bar rather than a
+ * hamburger because these six are the whole site and they should be one thumb
+ * away, not behind a menu.
+ */
+const NAV = [
+  { href: "/", label: "Lobby", icon: "grid" as const },
+  { href: "/live/crash", label: "Crash", icon: "rocket" as const },
+  { href: "/live/holdem", label: "Poker", icon: "cards" as const },
+  { href: "/rewards", label: "Rewards", icon: "ticket" as const },
+  { href: "/leaderboard", label: "Leaders", icon: "trophy" as const },
+  { href: "/browser", label: "Browser", icon: "globe" as const },
+];
+
+export function SiteChrome({
+  user,
+  children,
+  bare,
+}: {
+  user: ChromeUser | null;
+  children: ReactNode;
+  /** True on the operator hostname, where none of this chrome belongs. */
+  bare?: boolean;
+}) {
+  const { balance, online, status, totalWagered } = useRealtime();
+  const pathname = usePathname();
+  const [chatOpen, setChatOpen] = useState(false);
+
+  // The operator panel renders its own chrome. Wrapping it in the casino's
+  // header would put a token balance and a chat button on a page whose whole
+  // purpose is that the casino is not served there.
+  //
+  // HOST FIRST, THEN PATH. The host check covers /login, which an operator has
+  // to pass through before they ever reach an /admin path — that gap is why the
+  // panel's sign-in page shipped wearing the lobby's header.
+  if (bare || pathname.startsWith("/admin")) return <>{children}</>;
+
+  // Before the socket says hello, the server-rendered values are the truth.
+  const chips = status === "open" ? balance : (user?.balance ?? 0);
+
+  // The level bar used to be server-rendered only, so it sat still until you
+  // reloaded — you could climb a level mid-session and never see it.
+  const wagered = Math.max(totalWagered, user?.totalWagered ?? 0);
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-sand/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-3 sm:px-5">
+          <Link href="/" className="flex shrink-0 items-center gap-2">
+            <Logo size={26} className="text-coral" />
+            <span className="sign-text hidden text-lg font-black tracking-tight text-coral sm:inline">
+              BOARDWALK
+            </span>
+          </Link>
+
+          <nav className="hidden items-center gap-0.5 md:flex">
+            {NAV.map((item) => {
+              const active =
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-sm font-bold transition-colors",
+                    active ? "bg-mist text-ink" : "text-ink-faint hover:text-ink",
+                  )}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="flex-1" />
+
+          <span
+            className="hidden items-center gap-1.5 text-xs font-bold text-ink-faint sm:inline-flex"
+            title={`${online} players connected`}
+          >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                status === "open" ? "animate-pulse-glow bg-grass" : "bg-ash",
+              )}
+            />
+            {online}
+          </span>
+
+          {user ? (
+            <>
+              <Link
+                href="/me"
+                className="flex items-center gap-2 rounded-xl border border-sunshine/25 bg-sunshine/8 px-3 py-1.5 transition-colors hover:border-sunshine/50"
+              >
+                <Chips credits={chips} className="text-sm text-sunshine" compact />
+              </Link>
+
+              {/* Links to the ladder, not the profile: the question a level
+                  badge provokes is "what does this get me", and that is a page. */}
+              <Link href="/levels" className="hidden shrink-0 sm:block">
+                <LevelPip totalWagered={wagered} levelOverride={user.levelOverride} />
+              </Link>
+
+              <Link href="/me" className="shrink-0">
+                <Avatar name={user.username} hue={user.avatarHue} avatarKey={user.avatarKey} size={32} />
+              </Link>
+            </>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link href="/login">
+                <Button variant="ghost" className="px-3 py-2 text-xs">
+                  Sign in
+                </Button>
+              </Link>
+              <Link href="/register">
+                <Button className="px-3 py-2 text-xs">Get 5,000 tokens</Button>
+              </Link>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setChatOpen((open) => !open)}
+            className={cn(
+              "rounded-xl border px-2.5 py-2 text-sm transition-colors",
+              chatOpen
+                ? "border-sea/50 bg-sea/10 text-sea"
+                : "border-line bg-mist text-ink-faint hover:text-ink",
+            )}
+            aria-label={chatOpen ? "Hide chat" : "Show chat"}
+            aria-pressed={chatOpen}
+          >
+            <Chat size={18} />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1">
+        <main className="min-w-0 flex-1">
+          {children}
+          {/* Clears the fixed phone nav, so the last line of a page is not
+              hidden under it. Zero above md, where the bar is not rendered. */}
+          <div className="h-16 md:hidden" aria-hidden />
+        </main>
+
+        {chatOpen ? (
+          <aside className="hidden w-80 shrink-0 border-l border-line/70 bg-sand/60 lg:block">
+            <div className="sticky top-14 h-[calc(100dvh-3.5rem)]">
+              <ChatPanel signedIn={Boolean(user)} />
+            </div>
+          </aside>
+        ) : null}
+      </div>
+
+      {/* On a phone the rail becomes a sheet — a 320px sidebar next to a game
+          board leaves neither of them usable. */}
+      {chatOpen ? (
+        <div className="fixed inset-x-0 bottom-0 top-14 z-50 bg-sand/95 backdrop-blur-xl lg:hidden">
+          <ChatPanel signedIn={Boolean(user)} onClose={() => setChatOpen(false)} />
+        </div>
+      ) : null}
+
+      {/* ------------------------------------------------------- phone nav */}
+      {/*
+        Fixed to the bottom, below `md`, where the desktop row is hidden.
+
+        `pb-[env(safe-area-inset-bottom)]` keeps it clear of the home indicator
+        on an iPhone; without it the last few pixels of the bar sit under the
+        system gesture area and the right-hand item is hard to hit.
+
+        The matching spacer at the end of <main> is what stops the bar covering
+        the last line of every page.
+      */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-line bg-paper/95 backdrop-blur md:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-6">
+          {NAV.map((item) => {
+            const active =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-bold transition-colors",
+                  active ? "text-coral" : "text-ink-faint",
+                )}
+              >
+                <Icon name={item.icon} size={19} />
+                <span className="leading-none">{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+
+      <footer className="border-t border-line/50 px-5 py-6">
+        <div className="mx-auto flex max-w-[1600px] flex-col gap-2 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            <strong className="text-ink-soft">BIG Studio</strong> — play money only. No deposits, no
+            withdrawals, no prizes. Tokens have no value.
+          </p>
+          <div className="flex gap-4">
+            {/* The header's level pip links here too, but it is hidden on
+                narrow screens — this is the only way in on a phone. */}
+            <Link href="/levels" className="hover:text-ink">
+              Levels
+            </Link>
+            <Link href="/about" className="hover:text-ink">
+              About
+            </Link>
+            <span>A BIG Studio project</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

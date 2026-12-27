@@ -1,0 +1,342 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Boardwalk — design tokens
+
+   A SEASIDE ARCADE, NOT A CRYPTO CASINO.
+
+   The palette is warm paper, painted wood and candy: sun-bleached cream ground,
+   white "sticker" surfaces with chunky borders and soft drop shadows, coral and
+   sea-blue accents, and a sunshine yellow reserved for tokens.
+
+   That is a deliberate reaction against the dark-neon look every real gambling
+   site uses. Those sites are dark because dark hides the clock, flatters
+   saturated win animations and makes a browser tab feel like a machine. This is
+   a toy played with worthless tokens, and it should look like a boardwalk on a
+   bright afternoon — friendly, legible, and obviously not somewhere you are
+   losing money.
+
+   LIGHT ONLY, on purpose. Every relationship here (ink on paper, coloured
+   sticker on cream, white card on green felt) is designed for a light ground.
+   A dark theme would need all of it redesigned rather than inverted.
+   ========================================================================== */
+
+@theme {
+  /* Ground — sun-bleached sand */
+  --color-sand: oklch(0.968 0.020 84);
+  --color-sand-deep: oklch(0.938 0.028 82);
+
+  /* Surfaces — painted paper */
+  --color-paper: oklch(0.995 0.005 84);
+  --color-mist: oklch(0.952 0.016 84);
+  --color-line: oklch(0.878 0.024 78);
+  --color-line-strong: oklch(0.782 0.032 74);
+
+  /* Ink — deep sea navy, never pure black */
+  --color-ink: oklch(0.285 0.048 268);
+  --color-ink-soft: oklch(0.468 0.038 268);
+  --color-ink-faint: oklch(0.610 0.030 268);
+
+  /* Coral — the primary. Sunshade stripes, primary buttons, the wordmark. */
+  --color-coral: oklch(0.672 0.186 30);
+  --color-coral-deep: oklch(0.568 0.176 28);
+  --color-coral-wash: oklch(0.952 0.040 34);
+
+  /* Sea — the secondary. Links, focus, live indicators. */
+  --color-sea: oklch(0.598 0.128 224);
+  --color-sea-deep: oklch(0.492 0.122 226);
+  --color-sea-wash: oklch(0.948 0.034 220);
+
+  /* Sunshine — tokens, and only tokens. Keeping it exclusive is what makes a
+     chip count read as a chip count at a glance. */
+  --color-sunshine: oklch(0.798 0.152 76);
+  --color-sunshine-deep: oklch(0.652 0.140 68);
+  --color-sunshine-wash: oklch(0.962 0.048 84);
+
+  /* Outcomes */
+  --color-grass: oklch(0.598 0.146 148);
+  --color-grass-deep: oklch(0.492 0.132 150);
+  --color-grass-wash: oklch(0.945 0.048 150);
+  --color-berry: oklch(0.578 0.196 18);
+  --color-berry-deep: oklch(0.482 0.180 20);
+  --color-berry-wash: oklch(0.952 0.036 20);
+
+  /* Table felt and card suits — these stay dark, because a roulette wheel and a
+     playing card are physical objects with their own colours. */
+  --color-table-green: oklch(0.432 0.108 155);
+  --color-table-green-deep: oklch(0.330 0.088 155);
+  --color-table-red: oklch(0.522 0.208 27);
+  --color-table-black: oklch(0.268 0.026 268);
+
+  --radius-card: 1.125rem;
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+* {
+  scrollbar-color: var(--color-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  /* A low sun over the water: warm at the top, cooler toward the horizon. */
+  background:
+    radial-gradient(ellipse 110% 60% at 50% -12%, oklch(0.90 0.10 78 / 0.85), transparent 68%),
+    radial-gradient(ellipse 80% 46% at 88% 6%, oklch(0.86 0.09 30 / 0.42), transparent 62%),
+    radial-gradient(ellipse 90% 40% at 8% 100%, oklch(0.88 0.06 220 / 0.40), transparent 60%),
+    var(--color-sand);
+  background-attachment: fixed;
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* ==========================================================================
+   Utilities
+   ========================================================================== */
+
+/* The "sticker" surface: white card, chunky border, soft offset shadow. This
+   one utility is most of the arcade feel — flat panels with hairlines look like
+   a dashboard, and this looks like something you could peel off. */
+@utility panel {
+  background: color-mix(in oklch, var(--color-paper) 94%, transparent);
+  border: 2px solid var(--color-line);
+  border-radius: var(--radius-card);
+  box-shadow:
+    0 1px 0 0 color-mix(in oklch, var(--color-line-strong) 60%, transparent),
+    0 8px 20px -12px oklch(0.35 0.05 268 / 0.30);
+  backdrop-filter: blur(6px);
+}
+
+/* The candy-stripe awning, for headers and hero edges. */
+@utility awning {
+  background: repeating-linear-gradient(
+    115deg,
+    var(--color-coral) 0 18px,
+    var(--color-paper) 18px 36px
+  );
+}
+
+/* Display type: the fairground sign. A hard offset shadow rather than a glow —
+   painted wood, not neon tube. */
+@utility sign-text {
+  text-shadow: 0 2px 0 color-mix(in oklch, var(--color-ink) 16%, transparent);
+}
+
+/* The chip-count readout. Tabular figures stop the balance jittering sideways
+   every time a digit changes, which on a page that updates several times a
+   second is genuinely distracting. */
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* ==========================================================================
+   Motion
+
+   Every animation below is decorative. Anything that CARRIES INFORMATION — the
+   crash curve, a card being dealt, the roulette wheel landing — is driven by
+   server state in the components, so it still happens under
+   prefers-reduced-motion. What stops is the bounce, not the game.
+   ========================================================================== */
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes rise {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes pop {
+  0% { transform: scale(0.82) rotate(-3deg); opacity: 0; }
+  60% { transform: scale(1.06) rotate(1deg); }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+
+@keyframes deal {
+  from { transform: translate(-40px, -60px) rotate(-18deg); opacity: 0; }
+  to { transform: translate(0, 0) rotate(0); opacity: 1; }
+}
+
+/*
+   The reel blur. The strip inside each cell is the symbol list twice over, so
+   translating it exactly -50% lands back where it started and the loop has no
+   visible seam.
+*/
+@keyframes reel-spin {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+
+/* The drop and the settle for a plinko ball. Position is driven from the
+   component; this is only the squash on landing. */
+@keyframes ball-land {
+  0% { transform: scale(1, 1); }
+  40% { transform: scale(1.25, 0.75); }
+  100% { transform: scale(1, 1); }
+}
+
+/* A coin turning over. The half-turns are what sell it — a single 360 reads as
+   a spin around the wrong axis. */
+@keyframes coin-flip {
+  0% { transform: rotateY(0) translateY(0); }
+  50% { transform: rotateY(900deg) translateY(-38px); }
+  100% { transform: rotateY(1800deg) translateY(0); }
+}
+
+.animate-reel { animation: reel-spin 0.28s linear infinite; }
+.animate-ball-land { animation: ball-land 0.22s ease-out; }
+.animate-coin-flip { animation: coin-flip 1.05s cubic-bezier(0.3, 0, 0.4, 1) both; }
+
+.animate-rise { animation: rise 0.28s ease-out both; }
+.animate-pop { animation: pop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.animate-deal { animation: deal 0.35s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.animate-pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-pop,
+  .animate-deal,
+  .animate-pulse-glow,
+  .animate-reel,
+  .animate-ball-land,
+  .animate-coin-flip {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Focus is visible everywhere. This UI is dense and mostly buttons; losing the
+   focus ring makes it unusable from a keyboard. */
+:focus-visible {
+  outline: 3px solid var(--color-sea);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ==========================================================================
+   The table
+
+   ==========================================================================
+   DEPTH IS LIGHTING, NOT A 3D TRANSFORM. THAT IS THE WHOLE APPROACH.
+   ==========================================================================
+
+   The obvious way to make a table look three-dimensional is `perspective` and
+   `rotateX`. It is also the wrong way here, because everything that matters on
+   this table is TEXT AND CARDS: rotate the surface and the cards rotate with
+   it, so the faces skew, the numbers blur on non-integer scales, and a player
+   at the far edge reads their own hand at a different size from the near edge.
+   The table would look deeper and play worse.
+
+   Real tables are read as solid from a photograph, which is flat. What carries
+   the depth there is entirely lighting:
+
+     - a rail that catches the room light along its top and falls into shadow
+       along the bottom, so the eye reads a padded cylinder rather than a line;
+     - felt that is brightest where the lamp hangs and darkens toward the rim,
+       which is the single strongest cue and the one flat designs always miss;
+     - a hard inner shadow where the felt drops away beneath the rail;
+     - a shadow on the floor beneath the whole thing, so it sits IN the room
+       instead of being pasted onto it.
+
+   All four are gradients and shadows. The content stays perfectly flat, upright
+   and legible, and the table still reads as an object you could put a drink on.
+   ========================================================================== */
+
+/* The rail: a padded cylinder seen from above and slightly in front. The light
+   comes from the top, so the top of the rail is lit and the bottom is not. */
+.felt-rail {
+  background:
+    linear-gradient(
+      to bottom,
+      color-mix(in oklch, var(--color-sunshine) 62%, white) 0%,
+      var(--color-sunshine-deep) 22%,
+      color-mix(in oklch, var(--color-sunshine-deep) 78%, black) 62%,
+      color-mix(in oklch, var(--color-sunshine-deep) 55%, black) 100%
+    );
+  box-shadow:
+    /* The floor. Offset down, because the light is above. */
+    0 26px 50px -18px rgba(0, 0, 0, 0.55),
+    0 8px 16px -8px rgba(0, 0, 0, 0.4),
+    /* The lit crest along the top of the rail, and the shade under it. */
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.42),
+    inset 0 -3px 6px -2px rgba(0, 0, 0, 0.5);
+}
+
+/* The felt, dropped inside the rail.
+
+   The radial gradient is offset ABOVE centre on purpose: a pendant lamp over a
+   table lights the far half more than the near one, and centring the pool of
+   light is what makes a felt look like a flat green shape with a circle on it.
+*/
+.felt-surface {
+  background:
+    radial-gradient(
+      ellipse 68% 62% at 50% 34%,
+      color-mix(in oklch, var(--color-table-green) 88%, white) 0%,
+      var(--color-table-green) 42%,
+      var(--color-table-green-deep) 82%,
+      color-mix(in oklch, var(--color-table-green-deep) 82%, black) 100%
+    );
+  box-shadow:
+    /* Where the felt drops away under the rail. Tight and dark at the top,
+       softer at the bottom, which is what gives the surface its thickness. */
+    inset 0 10px 22px -6px rgba(0, 0, 0, 0.62),
+    inset 0 -6px 18px -6px rgba(0, 0, 0, 0.35),
+    inset 0 0 60px 8px rgba(0, 0, 0, 0.22);
+}
+
+/* Woven nap. Two fine crossed gradients at very low contrast — enough that the
+   surface is not a flat fill under the light pool, not so much that it reads as
+   a pattern. */
+.felt-nap {
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.014) 0 2px,
+      rgba(0, 0, 0, 0.014) 2px 4px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.012) 0 2px,
+      rgba(0, 0, 0, 0.012) 2px 4px
+    );
+}
+
+/* The hairline betting ring stitched into the felt. Light on its top edge and
+   dark on its bottom edge, so it reads as pressed INTO the cloth rather than
+   drawn on top of it. */
+.felt-ring {
+  border-top: 1px solid rgba(0, 0, 0, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Anything resting ON the felt — cards, chip trays, seat plates — gets a
+   contact shadow. Without one they float; with one the surface is underneath
+   them and the whole table locks together. */
+.felt-piece {
+  box-shadow:
+    0 10px 18px -8px rgba(0, 0, 0, 0.62),
+    0 2px 4px -1px rgba(0, 0, 0, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Nothing here animates; the nap is the only thing worth dropping, and only
+     because a fine repeating pattern is uncomfortable for some people. */
+  .felt-nap {
+    background-image: none;
+  }
+}

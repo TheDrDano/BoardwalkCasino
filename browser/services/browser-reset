@@ -1,0 +1,155 @@
+#!/usr/bin/with-contenv bash
+# The reset agent: wipes this browser's profile when the app says to.
+#
+# =============================================================================
+# WHY A PROFILE WIPE RATHER THAN A NEW CONTAINER
+# =============================================================================
+#
+# The ask was "a new container every time somebody starts, deleted when they
+# stop". Creating and destroying containers needs the Docker API, and nothing in
+# this stack is permitted to hold that socket -- whatever holds it can start a
+# privileged container with the host filesystem mounted, which is root on the
+# machine, and this system is reachable from the internet.
+#
+# What a player actually wants from a new container is a browser with none of
+# their data in it: no history, no cookies, no logins. That is the PROFILE, not
+# the container. So this destroys the profile instead, on both ends of a
+# session, which reaches the same visible state from the same starting point.
+#
+# The honest difference: the container itself persists, so anything a page wrote
+# outside /config -- to /tmp, say -- survives. Nothing in a locked-down Chromium
+# does that, but it is not the same guarantee a fresh container gives.
+#
+# =============================================================================
+# ORDER MATTERS: STOP THE BROWSER, THEN DELETE, THEN START.
+# =============================================================================
+#
+# Chromium holds its profile open and rewrites it constantly. Deleting the
+# directory underneath a running browser leaves it writing into unlinked files
+# and re-creating half of what was just removed, so the wipe silently does not
+# take. Stopping svc-de first is what makes this actually work.
+
+set -uo pipefail
+
+MEMBER="${BROWSER_MEMBER:-unknown}"
+RESET_URL="${BROWSER_RESET_URL:-http://reset.boardwalk/poll}"
+INTERVAL="${BROWSER_RESET_INTERVAL:-5}"
+
+# ==============================================================================
+# EVERY REQUEST GOES THROUGH THE PROXY. THERE IS NO OTHER ROUTE.
+# ==============================================================================
+#
+# This container has no default route at all, so a plain curl cannot even
+# resolve a name: the first version of this agent failed with "Could not resolve
+# host" on every poll and simply never wiped anything. Chromium is pointed at
+# the proxy by --proxy-server; curl needs to be told separately.
+PROXY_SERVER="${BROWSER_PROXY:-http://casino-browser-proxy:3128}"
+
+# The desktop service. It owns the Wayland session and Chromium under it, so
+# taking it down and bringing it back is what gives a genuinely fresh browser
+# rather than one with a reopened window.
+DE_SERVICE=/run/service/svc-de
+
+# ==============================================================================
+# THE IMAGE HAS ITS OWN WATCHDOG, AND IT WILL UNDO A CLOSE.
+# ==============================================================================
+#
+# svc-watchdog polls for the autostart process and restarts it the moment it is
+# gone. So stopping svc-de and killing Chromium is not enough to close a
+# browser: within a couple of seconds the watchdog notices and brings the whole
+# desktop straight back. The first version of this did exactly that and reported
+# success while Chromium carried on running.
+#
+# It has to go down FIRST and come back up LAST, or it fights the wipe in the
+# middle of it.
+WATCHDOG_SERVICE=/run/service/svc-watchdog
+
+# Everything Chromium keeps a person's life in.
+PROFILE_PATHS=(
+  "/config/.config/chromium"
+  "/config/.cache/chromium"
+  "/config/.pki"
+  "/config/Downloads"
+)
+
+echo "[reset] agent up for ${MEMBER}, polling every ${INTERVAL}s"
+
+wipe() {
+  local reason="$1"
+  local action="${2:-wipe}"
+  echo "[reset] ${action} (${reason})"
+
+  # The watchdog first, or it restarts what we are about to stop.
+  if [[ -d "${WATCHDOG_SERVICE}" ]]; then
+    s6-svc -d "${WATCHDOG_SERVICE}" 2>/dev/null || true
+  fi
+
+  if [[ -d "${DE_SERVICE}" ]]; then
+    s6-svc -d "${DE_SERVICE}" 2>/dev/null || true
+    # Give the compositor and Chromium a moment to actually exit; stopping the
+    # service does not instantly close every child.
+    sleep 3
+  fi
+
+  pkill -f chromium 2>/dev/null || true
+  sleep 1
+
+  for path in "${PROFILE_PATHS[@]}"; do
+    rm -rf "${path}" 2>/dev/null || true
+  done
+
+  # THE WIPE TOOK CHROMIUM'S TRUST STORE WITH IT. /config/.pki is part of the
+  # profile, so deleting the profile deletes the interception CA, and without it
+  # the browser rejects every https site it loads afterwards. Put it back before
+  # the desktop comes up.
+  /usr/local/bin/boardwalk-trust-ca || true
+
+  # ============================================================================
+  # 'close' LEAVES THE DESKTOP DOWN. THAT IS THE WHOLE POINT OF IT.
+  # ============================================================================
+  #
+  # Ending a session used to wipe the profile and then bring Chromium straight
+  # back up, so an abandoned browser stopped billing the player and carried on
+  # holding about a gigabyte of memory for nobody. With six of them that is most
+  # of the host.
+  #
+  # A session STARTING sends 'wipe', which brings it up fresh. A session ENDING
+  # sends 'close', and the next session is what starts it again.
+  if [[ "${action}" == "close" ]]; then
+    # Both stay down. The watchdog is the one that matters: leave it running and
+    # it puts the desktop back within seconds.
+    echo "[reset] profile wiped, browser closed until the next session"
+    return
+  fi
+
+  if [[ -d "${DE_SERVICE}" ]]; then
+    s6-svc -u "${DE_SERVICE}" 2>/dev/null || true
+  fi
+
+  # The watchdog last, so it starts monitoring something that is already up
+  # rather than racing it.
+  if [[ -d "${WATCHDOG_SERVICE}" ]]; then
+    s6-svc -u "${WATCHDOG_SERVICE}" 2>/dev/null || true
+  fi
+
+  echo "[reset] profile wiped, browser restarting"
+}
+
+while true; do
+  # A failure here means the app is down or restarting. Do nothing and try
+  # again: a browser that keeps working through a deploy is right, and the
+  # pending wipe is still queued in the database for the next poll.
+  response="$(curl -fsS --max-time 8 -x "${PROXY_SERVER}" -X POST "${RESET_URL}" \
+    -H 'content-type: application/json' \
+    -d "{\"member\":\"${MEMBER}\"}" 2>/dev/null || true)"
+
+  case "${response}" in
+    *'"reset":true'*)
+      reason="$(printf '%s' "${response}" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')"
+      action="$(printf '%s' "${response}" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')"
+      wipe "${reason:-requested}" "${action:-wipe}"
+      ;;
+  esac
+
+  sleep "${INTERVAL}"
+done
