@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { BoardProps } from "@/components/play/solo-game";
 import { Icon } from "@/components/icons";
@@ -185,7 +185,16 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
   const bucket = (result?.detail.bucket as number | undefined) ?? null;
   const path = (result?.detail.path as number[] | undefined) ?? null;
 
-  const pitch = pitchFor(rows);
+  // On a phone the widest boards don't fit, and then everything moves closer together.
+  const frame = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(Infinity);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
+    observer.observe(frame.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const pitch = Math.min(pitchFor(rows), Math.floor(room / (rows + 1)));
   const width = (rows + 1) * pitch;
 
   /**
@@ -242,7 +251,7 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
   };
 
   return (
-    <div className="flex h-full flex-col justify-center gap-4">
+    <div ref={frame} className="flex h-full flex-col justify-center gap-4">
       <div className="mx-auto" style={{ width }}>
         <div className="relative flex flex-col items-center" style={{ gap: ROW_PITCH - PEG }}>
           {/*

@@ -25,9 +25,9 @@ export function Leaderboard() {
         Who has the most, who won the most today, and who plays the most.
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel className="p-0">
-          <h2 className="border-b border-line/60 px-4 py-3 text-sm font-black uppercase tracking-wider text-sunshine">
+          <h2 className="border-b border-line/60 px-4 py-3 text-sm font-black uppercase tracking-wider text-sunshine-deep">
             Deepest pockets
           </h2>
           <div>
@@ -41,7 +41,7 @@ export function Leaderboard() {
                 <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink-soft">
                   {player.username}
                 </span>
-                <Chips credits={player.balance} compact className="text-xs text-sunshine" />
+                <Chips credits={player.balance} compact className="text-xs text-sunshine-deep" />
               </div>
             ))}
           </div>

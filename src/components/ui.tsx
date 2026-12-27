@@ -97,7 +97,7 @@ export function Multiplier({ value, className }: { value: number; className?: st
     <span
       className={cn(
         "tnum font-black",
-        value >= 10 ? "text-sunshine" : value >= 2 ? "text-grass" : value > 0 ? "text-ink" : "text-ink-faint",
+        value >= 10 ? "text-sunshine-deep" : value >= 2 ? "text-grass" : value > 0 ? "text-ink" : "text-ink-faint",
         className,
       )}
     >
@@ -196,7 +196,7 @@ export function Badge({
     neutral: "bg-mist text-ink-soft border-line-strong",
     grass: "bg-grass/12 text-grass border-grass/35",
     berry: "bg-berry/12 text-berry border-berry/35",
-    sunshine: "bg-sunshine/12 text-sunshine border-sunshine/35",
+    sunshine: "bg-sunshine/12 text-sunshine-deep border-sunshine/35",
     sea: "bg-sea/12 text-sea border-sea/35",
     coral: "bg-coral-wash text-coral-deep border-coral/35",
   };

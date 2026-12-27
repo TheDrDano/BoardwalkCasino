@@ -48,10 +48,31 @@ function clientIp(headers: Headers): string {
 
 const MINUTE = 60_000;
 
-/** Per address, and per account across all addresses, so spreading guesses out doesn't help. */
+const signInKeys = (headers: Headers, identifier: string) => {
+  const ip = clientIp(headers);
+  const who = identifier.trim().toLowerCase().slice(0, 254);
+  return { ip: `signin:ip:${ip}`, pair: `signin:pair:${ip}:${who}`, who: `signin:who:${who}` };
+};
+
+/**
+ * Three limits. The one per account counts every address together, so spreading guesses out
+ * doesn't help. It's high enough that one address can't use it to lock someone else out.
+ */
 export function limitSignIn(headers: Headers, identifier: string) {
-  hit(`signin:ip:${clientIp(headers)}`, 20, 5 * MINUTE);
-  hit(`signin:who:${identifier.trim().toLowerCase().slice(0, 254)}`, 10, 10 * MINUTE);
+  const keys = signInKeys(headers, identifier);
+  hit(keys.ip, 20, 5 * MINUTE);
+  hit(keys.pair, 10, 10 * MINUTE);
+  hit(keys.who, 60, 10 * MINUTE);
+}
+
+/** The password was right, so that try doesn't count. */
+export function forgiveSignIn(headers: Headers, identifier: string) {
+  const keys = signInKeys(headers, identifier);
+  windows.delete(keys.pair);
+  for (const key of [keys.ip, keys.who]) {
+    const window = windows.get(key);
+    if (window) window.count -= 1;
+  }
 }
 
 /** Each of these sends an email, so it's tighter. */

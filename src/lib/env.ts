@@ -35,7 +35,7 @@ export const env = {
   sessionCookieName: process.env.SESSION_COOKIE_NAME ?? "casino_session",
   sessionTtlDays: Number(process.env.SESSION_TTL_DAYS ?? 30),
 
-  /** The hostname that serves the operator panel. See src/middleware.ts. */
+  /** The hostname that serves the operator panel. See src/proxy.ts. */
   manageHost: process.env.CASINO_MANAGE_HOST ?? "m-casino.otmstudio.xyz",
 
   isProduction: process.env.NODE_ENV === "production",

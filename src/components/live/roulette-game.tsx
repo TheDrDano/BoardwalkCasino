@@ -148,7 +148,7 @@ export function LiveRouletteGame({
 
       <JoinNotice feature="liveRounds" what="Live Roulette" />
 
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
         <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
           <div className="space-y-2 text-center">
             <p className="text-sm font-black text-ink">

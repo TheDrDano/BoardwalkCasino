@@ -16,7 +16,7 @@ const PANEL_PATHS = ["/admin", "/login", "/api/health", "/api/avatars"];
 
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // Caddy and OSapi both pass the address the visitor typed in X-Forwarded-Host.
   const forwarded = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";

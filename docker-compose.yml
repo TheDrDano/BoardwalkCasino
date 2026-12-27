@@ -1,771 +1,123 @@
-# Boardwalk — the play-money casino.
+# Boardwalk Casino at home. How to set it up is in README.md.
 #
-# ============================================================ READ THIS FIRST
+#   docker compose up -d --build
+#   docker compose --profile browsers up -d --build     the same, with the rented browsers
 #
-# EVERY SERVICE NAME IS PREFIXED `casino-`, AND THAT IS LOAD-BEARING.
-#
-# Compose registers each service NAME as a DNS alias on every network it joins,
-# and `otmnet` is shared by six stacks now. An earlier product in this estate
-# joined it with services called `www`, `db` and `migrate` and collided head-on
-# with OTM's services of the same names; Docker round-robins between containers
-# sharing an alias, so roughly half of otmstudio.xyz's requests were answered by
-# the wrong product and half of OTM's database connections went to the wrong
-# Postgres. Neither side logged anything that pointed at the cause. See
-# Docs/ARCHITECTURE.md, "The naming rule".
-#
-# PORTS: 3030 (web) and 3031 (realtime). 3000 is OTM's and Anchory's, 3001
-# anchory-dash, 3005/3006 ShopSmallUS, 3010 Eclipse, 3020 Charter, and
-# 4000/4001/4010 are the three core APIs.
-#
-# START OTM'S STACK FIRST. `otmnet` is external; if it does not exist these
-# containers refuse to start, which is the correct failure.
-#
-#   cd "F:\OTM Studio\Sites\www"   ; docker compose up -d
-#   cd "F:\OTM Studio\Casino"      ; docker compose up -d --build
-#
-# CLOUDFLARE TUNNEL INGRESS — add both hostnames in the Zero Trust dashboard.
-# The tunnel is token-run, so this is NOT in a file on this host:
-#
-#   - hostname: casino.otmstudio.xyz     service: http://caddy:80
-#   - hostname: m-casino.otmstudio.xyz   service: http://caddy:80
-#
-# Until those rows exist the Caddy block is never reached and the hostnames
-# return Cloudflare's own 1016 rather than anything from this stack.
+# Everything is named casino-* because container names are also hostnames on a Docker network.
+# Two projects that both have a "db" get each other's traffic, and neither logs why.
 
-x-restart: &restart
+x-app: &app
   restart: unless-stopped
+  # Passes on the stop signal, so the live games can finish up instead of being cut off.
+  init: true
+
+x-database-url: &database-url postgres://casino:${CASINO_DB_PASSWORD:?set it in .env}@casino-db:5432/casino
+
+x-needs-database: &needs-database
+  casino-db:
+    condition: service_healthy
+  casino-migrate:
+    condition: service_completed_successfully
+
+# One name per rented browser. The app, the router and the containers below all need the same list.
+x-browser-pool: &browser-pool casino-browser-1,casino-browser-2,casino-browser-3,casino-browser-4,casino-browser-5,casino-browser-6
+
+x-browser: &browser
+  build:
+    context: .
+    dockerfile: browser/chromium.Dockerfile
+  image: casino/chromium:${CASINO_VERSION:-dev}
+  profiles: [browsers]
+  restart: unless-stopped
+  # Chromium's tabs crash with Docker's standard 64 MB.
+  shm_size: 1gb
+  security_opt:
+    - seccomp:unconfined
+  # Only this network, which leads nowhere but to the filter. That is what keeps a browser away
+  # from your router and everything else at home. Never add another network or a port.
+  networks: [casino-browser-net]
+
+x-browser-env: &browser-env
+  PUID: 1000
+  PGID: 1000
+  TZ: ${CASINO_TZ:-America/Chicago}
+  # The two addresses that count as safe are answered by the filter itself and never leave the
+  # machine. Every real site is still checked as usual.
+  CHROME_CLI: >-
+    --proxy-server=http://casino-browser-proxy:3128
+    --proxy-bypass-list=<-loopback>
+    --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
+    --no-first-run
+    --no-default-browser-check
+    --disable-background-networking
 
 services:
-  # -------------------------------------------------------------- casino-www
-  # The website: the lobby, sixteen solo games, the operator panel, the health
-  # endpoints. Serves both casino.otmstudio.xyz and m-casino.otmstudio.xyz —
-  # src/middleware.ts maps the hostname to a surface.
+  # The door. The Cloudflare Tunnel points here, and nothing else has a port.
+  casino-gateway:
+    <<: *app
+    image: caddy:2.10-alpine
+    container_name: casino-gateway
+    environment:
+      CASINO_MANAGE_HOST: ${CASINO_MANAGE_HOST:?set it in .env}
+      CASINO_BROWSER_HOST: ${CASINO_BROWSER_HOST:-b-casino.otmstudio.xyz}
+    volumes:
+      - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      # Plain HTTP, so only for cloudflared. If that runs on another machine, set CASINO_BIND to
+      # this machine's address on your network.
+      - "${CASINO_BIND:-127.0.0.1}:${CASINO_PORT:-8090}:8080"
+    networks: [casino-edge]
+
+  # The API and the operator panel.
   casino-www:
+    <<: *app
     build:
       context: .
       target: runner
-      args:
-        NEXT_PUBLIC_APP_URL: ${CASINO_APP_URL:-https://casino.otmstudio.xyz}
-        # Empty = same origin, /ws. Caddy path-routes it to casino-realtime.
-        NEXT_PUBLIC_REALTIME_URL: ${CASINO_REALTIME_URL:-}
-        # Hosts allowed to submit Server Actions. Baked in at build time (see
-        # next.config.ts) — add a host here and rebuild, do not just restart.
-        CASINO_ALLOWED_ORIGINS: ${CASINO_ALLOWED_ORIGINS:-192.168.4.193:3030}
     image: casino/www:${CASINO_VERSION:-dev}
     container_name: casino-www
-    <<: *restart
-    # Docker's own init, replacing tini. The image cannot install tini — this
-    # host sits behind TLS interception that Alpine's package CDN fails to
-    # verify against, so `apk add` fails the build. See the Dockerfile header.
-    init: true
     environment:
-      NODE_ENV: production
-      PORT: 3030
-      HOSTNAME: 0.0.0.0
       APP_VERSION: ${CASINO_VERSION:-dev}
-      DATABASE_URL: postgres://casino:${CASINO_DB_PASSWORD:?set CASINO_DB_PASSWORD}@casino-db:5432/casino
-      NEXT_PUBLIC_APP_URL: ${CASINO_APP_URL:-https://casino.otmstudio.xyz}
-      SESSION_COOKIE_NAME: ${CASINO_SESSION_COOKIE:-casino_session}
+      DATABASE_URL: *database-url
+      CASINO_APP_URL: ${CASINO_APP_URL:?set it in .env}
+      CASINO_MANAGE_HOST: ${CASINO_MANAGE_HOST:?set it in .env}
+      CASINO_BROWSER_URL: https://${CASINO_BROWSER_HOST:-b-casino.otmstudio.xyz}
+      CASINO_BROWSER_TOKEN: ${CASINO_BROWSER_TOKEN:?set it in .env}
+      SESSION_COOKIE_NAME: casino_session
       SESSION_TTL_DAYS: ${CASINO_SESSION_TTL_DAYS:-30}
-      # The hostname that serves the operator panel. Must match the Caddyfile
-      # block and the Cloudflare Access policy.
-      CASINO_MANAGE_HOST: ${CASINO_MANAGE_HOST:-m-casino.otmstudio.xyz}
-      # Used by /api/health/ready and the panel's live view. Container name, so
-      # the request never leaves the host.
-      REALTIME_INTERNAL_URL: http://casino-realtime:3031
-      # Shared with casino-browser-proxy, which POSTs the browser's watchdog
-      # lines to /api/browser/log rather than holding a database connection of
-      # its own. Both sides must have it or the watchdog silently 401s and
-      # records nothing — which is exactly what happened first time.
-      CASINO_BROWSER_TOKEN: ${CASINO_BROWSER_TOKEN:?set CASINO_BROWSER_TOKEN}
-      # Email verification. The same Resend account as the rest of the estate,
-      # sending from the domain verified there — see Casino/.env. Left empty and
-      # the code is written to the log instead of being sent, and nothing is
-      # blocked; see src/server/mail.ts.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      MAIL_FROM: ${MAIL_FROM:-BIG Studio <no-reply@update.otmstudio.xyz>}
+      MAIL_FROM: ${MAIL_FROM:-}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
-      # ====================================================================
-      # WITHOUT THIS, EVERY OUTBOUND HTTPS CALL FROM THE APP FAILS.
-      # ====================================================================
-      #
-      # This host re-signs outbound TLS (Norton), so api.resend.com presents a
-      # Norton-issued certificate and Node rejects it. The symptom is a bare
-      # "fetch failed" with no mention of certificates, which reads like the
-      # provider being down — it is not.
-      #
-      # casino-www only makes one outbound call (sending mail), which is why
-      # this never came up before.
-      NODE_EXTRA_CA_CERTS: /certs/interception-ca.crt
-      # The app assigns members from this list, the router forwards to them and
-      # the proxy resolves them to addresses. All three must agree with the pool
-      # declared below, so it is one string in three places rather than three
-      # different lists that drift.
-      #
-      # IT IS A LIST OF NAMES, NOT A PROMISE THAT THEY ARE RUNNING. The app
-      # checks each one against the router before assigning it — see
-      # BROWSER_ROUTER_URL — because this drifted once and every player after
-      # the first paid for a link to a container that had been removed.
-      BROWSER_POOL: casino-browser-1,casino-browser-2,casino-browser-3,casino-browser-4,casino-browser-5,casino-browser-6
-      # Where to ask which browsers actually exist. casino-browser-net is not a
-      # network this container is on, and must not become one: the router is on
-      # both sides and answers /_members with the same shared token as
-      # everything else between the two.
+      REALTIME_INTERNAL_URL: http://casino-realtime:3031
+      BROWSER_POOL: *browser-pool
       BROWSER_ROUTER_URL: http://casino-browser-proxy:8080
     volumes:
-      # Uploaded profile pictures. A named volume rather than a bind mount:
-      # this is Docker Desktop on Windows, where bind mounts cross a filesystem
-      # translation layer — the same one that made ShopSmallUS move its SQLite
-      # off `./data`.
-      #
-      # BACK THIS UP WITH THE DATABASE. Losing it does not break the site — the
-      # Avatar component falls back to the generated one — but nothing in
-      # Postgres can rebuild the images; the rows only hold filenames.
+      # Profile pictures. The database only has their names, so back this up with it.
       - casino-avatars:/var/boardwalk/avatars
-      # The interception CA. See NODE_EXTRA_CA_CERTS above.
-      - ./certs:/certs:ro
-    ports:
-      # LAN convenience, and it bypasses Cloudflare entirely — no Access, no
-      # WAF, plain HTTP. The app's own session auth is still the real boundary
-      # (it is the same one the public hostname relies on), but treat :3030 as a
-      # debugging door rather than a second front door.
-      - "${CASINO_WWW_PORT:-3030}:3030"
-    depends_on:
-      casino-db:
-        condition: service_healthy
-      casino-migrate:
-        condition: service_completed_successfully
-    # otmnet so Caddy can reach it. NOT otm-edge: this product has no service
-    # key into OTM's control plane, so it has no reason to be on OTM's app
-    # network.
-    networks: [casino-internal, otmnet]
+    depends_on: *needs-database
+    networks: [casino-internal, casino-edge]
 
-  # --------------------------------------------------------- casino-realtime
-  # Crash, live roulette, Hold'em, live blackjack, chat, presence, the bet feed.
-  #
-  # Its own container so a crash in a game loop cannot take the website down,
-  # and so the loops can be changed and restarted without rebuilding Next.
-  #
-  # THE GAME LOOPS RUN WHETHER OR NOT ANYONE IS WATCHING. A restart abandons the
-  # round in flight and refunds every unsettled bet from crash_bets /
-  # roulette_bets, and returns every poker stack to its owner's balance — so a
-  # deploy costs a round, never a player's chips.
+  # The live games. Apart from the API, so a crash in one doesn't take the other along.
+  # A restart gives back every bet that wasn't settled and every stack that was on a table.
   casino-realtime:
+    <<: *app
     build:
       context: .
       target: realtime
     image: casino/realtime:${CASINO_VERSION:-dev}
     container_name: casino-realtime
-    <<: *restart
-    # LOAD-BEARING, not tidiness. The shutdown handler tells connected players
-    # why they are being disconnected, abandons the round in flight and closes
-    # the Postgres pool — and it only runs if SIGTERM reaches PID 1.
-    init: true
     environment:
-      NODE_ENV: production
-      REALTIME_PORT: 3031
-      REALTIME_HOST: 0.0.0.0
-      DATABASE_URL: postgres://casino:${CASINO_DB_PASSWORD:?set CASINO_DB_PASSWORD}@casino-db:5432/casino
-      # Must match casino-www, or the WebSocket cannot read the session the
-      # website set and every live game is permanently signed out.
-      SESSION_COOKIE_NAME: ${CASINO_SESSION_COOKIE:-casino_session}
+      DATABASE_URL: *database-url
+      # The same as casino-www, or nobody is signed in at the live tables.
+      SESSION_COOKIE_NAME: casino_session
       REALTIME_DB_POOL: ${CASINO_REALTIME_DB_POOL:-10}
-    depends_on:
-      casino-db:
-        condition: service_healthy
-      casino-migrate:
-        condition: service_completed_successfully
-    networks: [casino-internal, otmnet]
+    depends_on: *needs-database
+    networks: [casino-internal, casino-edge]
 
-  # ----------------------------------------------------------- browser pool
-  # The browsers themselves: 3 identical LinuxServer Chromium containers, the
-  # image BigBear's CasaOS store packages.
-  #
-  # ==========================================================================
-  # A FIXED POOL, NOT CONTAINERS ON DEMAND.
-  # ==========================================================================
-  #
-  # Spawning one per user needs the Docker socket, and whatever holds that
-  # socket is root on this host. The router is reachable from the internet, so
-  # mounting it there would make a bug in path parsing a full host compromise —
-  # a wildly disproportionate price for elastic capacity on a homelab. The
-  # router assigns from this pool instead and there is no socket in this stack.
-  #
-  # To add capacity, copy a block and bump the name. The router discovers
-  # members from BROWSER_POOL below; the two must agree.
-  #
-  # ==========================================================================
-  # EACH ONE IS ON ONE INTERNAL NETWORK AND HAS NO ROUTE ANYWHERE.
-  # ==========================================================================
-  #
-  # NOT on otmnet, deliberately breaking this estate's usual convention: otmnet
-  # is a normal bridge, so joining it would hand every browser a default route
-  # and therefore the LAN — Proxmox, the game server, four products' Postgres.
-  # Verified after deploy, not assumed: the routing table shows no default
-  # route at all.
-  #
-  # A browser is a confused deputy, so "only our users can reach it" is not a
-  # control. Any page it loads can make requests on its own.
-
-  casino-browser-1:
-    build:
-      context: .
-      dockerfile: browser/chromium.Dockerfile
-    image: casino/chromium:${CASINO_VERSION:-dev}
-    container_name: casino-browser-1
-    <<: *restart
-    environment:
-      PUID: 1000
-      PGID: 1000
-      # The agent inside the container reports as this. It is NOT trusted for
-      # anything — the proxy identifies a browser by the socket its request
-      # arrived on — but the agent needs to know which name to ask about.
-      BROWSER_MEMBER: casino-browser-1
-      TZ: ${CASINO_TZ:-America/Chicago}
-      # ====================================================================
-      # NO CUSTOM_USER / PASSWORD. THE SESSION KEY REPLACED THEM.
-      # ====================================================================
-      #
-      # The image can put HTTP basic auth on its own web UI, and this used to
-      # set it — from when there was one shared browser and no per-user
-      # credential. With /u/<slot>/<key>/ it became actively wrong:
-      #
-      #   - It prompted for a password the player was never given, on a link
-      #     that already carried their credential. The first thing anyone saw
-      #     was a login box they could not answer.
-      #   - It was the SAME password on all three browsers, so it was weaker
-      #     than the thing it was sitting behind: one shared secret in front of
-      #     three per-user ones.
-      #
-      # The router checks the key against the database before a single byte
-      # reaches this container, so an unauthenticated request never arrives.
-      # ====================================================================
-      # THE PROXY FLAGS ARE LOAD-BEARING, NOT A PREFERENCE.
-      # ====================================================================
-      # This container has no route out, so without them Chromium loads
-      # nothing at all. With them, every request goes through the filter.
-      #
-      # --proxy-bypass-list is <-loopback> on purpose: Chromium bypasses the
-      # proxy for "local" addresses by default, and local includes the private
-      # ranges this whole design exists to keep it away from.
-      # ====================================================================
-      # THE TRUSTWORTHY-ORIGIN FLAG IS WHY THE ADDRESS BAR STOPS SAYING
-      # "NOT SECURE" ON OUR OWN PAGES.
-      # ====================================================================
-      #
-      # Two origins in this browser are plain http and cannot be anything else:
-      # the startup/new-tab page and the search box. Both are answered by the
-      # proxy itself and never leave the machine — see SITE_HOST and
-      # SEARCH_HOST in browser/proxy.mjs — so there is no server to obtain a
-      # certificate for and no network hop to protect.
-      #
-      # Chromium does not know that, so it marked every new tab and every
-      # search as "Not secure". `--unsafely-treat-insecure-origin-as-secure`
-      # is the documented flag for exactly this case: it marks NAMED origins as
-      # potentially trustworthy. It is scoped to these two and changes nothing
-      # about how any real site is verified — unlike
-      # --ignore-certificate-errors, which would make every site on the
-      # internet unverifiable and must never appear here.
-      CHROME_CLI: >-
-        --proxy-server=http://casino-browser-proxy:3128
-        --proxy-bypass-list=<-loopback>
-        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-        --no-first-run
-        --no-default-browser-check
-        --disable-background-networking
-    volumes:
-      - casino-browser-1-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./certs:/certs:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      # The profile-wipe agent. A long-running service rather than a one-shot
-      # init hook: it has to keep polling for the whole life of the container.
-      - ./browser/services:/custom-services.d:ro
-    # Chromium will not start with the default 64MB of shared memory: tabs die
-    # with "Aw, Snap" and nothing in any log says why.
-    shm_size: 1gb
-    security_opt:
-      - seccomp:unconfined
-    # NO ports. The screen is reachable only through the router.
-    networks: [casino-browser-net]
-
-  casino-browser-2:
-    build:
-      context: .
-      dockerfile: browser/chromium.Dockerfile
-    image: casino/chromium:${CASINO_VERSION:-dev}
-    container_name: casino-browser-2
-    <<: *restart
-    environment:
-      PUID: 1000
-      PGID: 1000
-      # The agent inside the container reports as this. It is NOT trusted for
-      # anything — the proxy identifies a browser by the socket its request
-      # arrived on — but the agent needs to know which name to ask about.
-      BROWSER_MEMBER: casino-browser-2
-      TZ: ${CASINO_TZ:-America/Chicago}
-      # ====================================================================
-      # NO CUSTOM_USER / PASSWORD. THE SESSION KEY REPLACED THEM.
-      # ====================================================================
-      #
-      # The image can put HTTP basic auth on its own web UI, and this used to
-      # set it — from when there was one shared browser and no per-user
-      # credential. With /u/<slot>/<key>/ it became actively wrong:
-      #
-      #   - It prompted for a password the player was never given, on a link
-      #     that already carried their credential. The first thing anyone saw
-      #     was a login box they could not answer.
-      #   - It was the SAME password on all three browsers, so it was weaker
-      #     than the thing it was sitting behind: one shared secret in front of
-      #     three per-user ones.
-      #
-      # The router checks the key against the database before a single byte
-      # reaches this container, so an unauthenticated request never arrives.
-      # ====================================================================
-      # THE PROXY FLAGS ARE LOAD-BEARING, NOT A PREFERENCE.
-      # ====================================================================
-      # This container has no route out, so without them Chromium loads
-      # nothing at all. With them, every request goes through the filter.
-      #
-      # --proxy-bypass-list is <-loopback> on purpose: Chromium bypasses the
-      # proxy for "local" addresses by default, and local includes the private
-      # ranges this whole design exists to keep it away from.
-      # ====================================================================
-      # THE TRUSTWORTHY-ORIGIN FLAG IS WHY THE ADDRESS BAR STOPS SAYING
-      # "NOT SECURE" ON OUR OWN PAGES.
-      # ====================================================================
-      #
-      # Two origins in this browser are plain http and cannot be anything else:
-      # the startup/new-tab page and the search box. Both are answered by the
-      # proxy itself and never leave the machine — see SITE_HOST and
-      # SEARCH_HOST in browser/proxy.mjs — so there is no server to obtain a
-      # certificate for and no network hop to protect.
-      #
-      # Chromium does not know that, so it marked every new tab and every
-      # search as "Not secure". `--unsafely-treat-insecure-origin-as-secure`
-      # is the documented flag for exactly this case: it marks NAMED origins as
-      # potentially trustworthy. It is scoped to these two and changes nothing
-      # about how any real site is verified — unlike
-      # --ignore-certificate-errors, which would make every site on the
-      # internet unverifiable and must never appear here.
-      CHROME_CLI: >-
-        --proxy-server=http://casino-browser-proxy:3128
-        --proxy-bypass-list=<-loopback>
-        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-        --no-first-run
-        --no-default-browser-check
-        --disable-background-networking
-    volumes:
-      - casino-browser-2-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./certs:/certs:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      # The profile-wipe agent. A long-running service rather than a one-shot
-      # init hook: it has to keep polling for the whole life of the container.
-      - ./browser/services:/custom-services.d:ro
-    # Chromium will not start with the default 64MB of shared memory: tabs die
-    # with "Aw, Snap" and nothing in any log says why.
-    shm_size: 1gb
-    security_opt:
-      - seccomp:unconfined
-    # NO ports. The screen is reachable only through the router.
-    networks: [casino-browser-net]
-
-  casino-browser-3:
-    build:
-      context: .
-      dockerfile: browser/chromium.Dockerfile
-    image: casino/chromium:${CASINO_VERSION:-dev}
-    container_name: casino-browser-3
-    <<: *restart
-    environment:
-      PUID: 1000
-      PGID: 1000
-      # The agent inside the container reports as this. It is NOT trusted for
-      # anything — the proxy identifies a browser by the socket its request
-      # arrived on — but the agent needs to know which name to ask about.
-      BROWSER_MEMBER: casino-browser-3
-      TZ: ${CASINO_TZ:-America/Chicago}
-      # ====================================================================
-      # NO CUSTOM_USER / PASSWORD. THE SESSION KEY REPLACED THEM.
-      # ====================================================================
-      #
-      # The image can put HTTP basic auth on its own web UI, and this used to
-      # set it — from when there was one shared browser and no per-user
-      # credential. With /u/<slot>/<key>/ it became actively wrong:
-      #
-      #   - It prompted for a password the player was never given, on a link
-      #     that already carried their credential. The first thing anyone saw
-      #     was a login box they could not answer.
-      #   - It was the SAME password on all three browsers, so it was weaker
-      #     than the thing it was sitting behind: one shared secret in front of
-      #     three per-user ones.
-      #
-      # The router checks the key against the database before a single byte
-      # reaches this container, so an unauthenticated request never arrives.
-      # ====================================================================
-      # THE PROXY FLAGS ARE LOAD-BEARING, NOT A PREFERENCE.
-      # ====================================================================
-      # This container has no route out, so without them Chromium loads
-      # nothing at all. With them, every request goes through the filter.
-      #
-      # --proxy-bypass-list is <-loopback> on purpose: Chromium bypasses the
-      # proxy for "local" addresses by default, and local includes the private
-      # ranges this whole design exists to keep it away from.
-      # ====================================================================
-      # THE TRUSTWORTHY-ORIGIN FLAG IS WHY THE ADDRESS BAR STOPS SAYING
-      # "NOT SECURE" ON OUR OWN PAGES.
-      # ====================================================================
-      #
-      # Two origins in this browser are plain http and cannot be anything else:
-      # the startup/new-tab page and the search box. Both are answered by the
-      # proxy itself and never leave the machine — see SITE_HOST and
-      # SEARCH_HOST in browser/proxy.mjs — so there is no server to obtain a
-      # certificate for and no network hop to protect.
-      #
-      # Chromium does not know that, so it marked every new tab and every
-      # search as "Not secure". `--unsafely-treat-insecure-origin-as-secure`
-      # is the documented flag for exactly this case: it marks NAMED origins as
-      # potentially trustworthy. It is scoped to these two and changes nothing
-      # about how any real site is verified — unlike
-      # --ignore-certificate-errors, which would make every site on the
-      # internet unverifiable and must never appear here.
-      CHROME_CLI: >-
-        --proxy-server=http://casino-browser-proxy:3128
-        --proxy-bypass-list=<-loopback>
-        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-        --no-first-run
-        --no-default-browser-check
-        --disable-background-networking
-    volumes:
-      - casino-browser-3-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./certs:/certs:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      # The profile-wipe agent. A long-running service rather than a one-shot
-      # init hook: it has to keep polling for the whole life of the container.
-      - ./browser/services:/custom-services.d:ro
-    # Chromium will not start with the default 64MB of shared memory: tabs die
-    # with "Aw, Snap" and nothing in any log says why.
-    shm_size: 1gb
-    security_opt:
-      - seccomp:unconfined
-    # NO ports. The screen is reachable only through the router.
-    networks: [casino-browser-net]
-
-  casino-browser-4:
-    build:
-      context: .
-      dockerfile: browser/chromium.Dockerfile
-    image: casino/chromium:${CASINO_VERSION:-dev}
-    container_name: casino-browser-4
-    <<: *restart
-    environment:
-      PUID: 1000
-      PGID: 1000
-      # The agent inside the container reports as this. It is NOT trusted for
-      # anything — the proxy identifies a browser by the socket its request
-      # arrived on — but the agent needs to know which name to ask about.
-      BROWSER_MEMBER: casino-browser-4
-      TZ: ${CASINO_TZ:-America/Chicago}
-      # ====================================================================
-      # NO CUSTOM_USER / PASSWORD. THE SESSION KEY REPLACED THEM.
-      # ====================================================================
-      #
-      # The image can put HTTP basic auth on its own web UI, and this used to
-      # set it — from when there was one shared browser and no per-user
-      # credential. With /u/<slot>/<key>/ it became actively wrong:
-      #
-      #   - It prompted for a password the player was never given, on a link
-      #     that already carried their credential. The first thing anyone saw
-      #     was a login box they could not answer.
-      #   - It was the SAME password on all three browsers, so it was weaker
-      #     than the thing it was sitting behind: one shared secret in front of
-      #     three per-user ones.
-      #
-      # The router checks the key against the database before a single byte
-      # reaches this container, so an unauthenticated request never arrives.
-      # ====================================================================
-      # THE PROXY FLAGS ARE LOAD-BEARING, NOT A PREFERENCE.
-      # ====================================================================
-      # This container has no route out, so without them Chromium loads
-      # nothing at all. With them, every request goes through the filter.
-      #
-      # --proxy-bypass-list is <-loopback> on purpose: Chromium bypasses the
-      # proxy for "local" addresses by default, and local includes the private
-      # ranges this whole design exists to keep it away from.
-      # ====================================================================
-      # THE TRUSTWORTHY-ORIGIN FLAG IS WHY THE ADDRESS BAR STOPS SAYING
-      # "NOT SECURE" ON OUR OWN PAGES.
-      # ====================================================================
-      #
-      # Two origins in this browser are plain http and cannot be anything else:
-      # the startup/new-tab page and the search box. Both are answered by the
-      # proxy itself and never leave the machine — see SITE_HOST and
-      # SEARCH_HOST in browser/proxy.mjs — so there is no server to obtain a
-      # certificate for and no network hop to protect.
-      #
-      # Chromium does not know that, so it marked every new tab and every
-      # search as "Not secure". `--unsafely-treat-insecure-origin-as-secure`
-      # is the documented flag for exactly this case: it marks NAMED origins as
-      # potentially trustworthy. It is scoped to these two and changes nothing
-      # about how any real site is verified — unlike
-      # --ignore-certificate-errors, which would make every site on the
-      # internet unverifiable and must never appear here.
-      CHROME_CLI: >-
-        --proxy-server=http://casino-browser-proxy:3128
-        --proxy-bypass-list=<-loopback>
-        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-        --no-first-run
-        --no-default-browser-check
-        --disable-background-networking
-    volumes:
-      - casino-browser-4-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./certs:/certs:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      # The profile-wipe agent. A long-running service rather than a one-shot
-      # init hook: it has to keep polling for the whole life of the container.
-      - ./browser/services:/custom-services.d:ro
-    # Chromium will not start with the default 64MB of shared memory: tabs die
-    # with "Aw, Snap" and nothing in any log says why.
-    shm_size: 1gb
-    security_opt:
-      - seccomp:unconfined
-    # NO ports. The screen is reachable only through the router.
-    networks: [casino-browser-net]
-
-  casino-browser-5:
-    build:
-      context: .
-      dockerfile: browser/chromium.Dockerfile
-    image: casino/chromium:${CASINO_VERSION:-dev}
-    container_name: casino-browser-5
-    <<: *restart
-    environment:
-      PUID: 1000
-      PGID: 1000
-      # The agent inside the container reports as this. It is NOT trusted for
-      # anything — the proxy identifies a browser by the socket its request
-      # arrived on — but the agent needs to know which name to ask about.
-      BROWSER_MEMBER: casino-browser-5
-      TZ: ${CASINO_TZ:-America/Chicago}
-      # ====================================================================
-      # NO CUSTOM_USER / PASSWORD. THE SESSION KEY REPLACED THEM.
-      # ====================================================================
-      #
-      # The image can put HTTP basic auth on its own web UI, and this used to
-      # set it — from when there was one shared browser and no per-user
-      # credential. With /u/<slot>/<key>/ it became actively wrong:
-      #
-      #   - It prompted for a password the player was never given, on a link
-      #     that already carried their credential. The first thing anyone saw
-      #     was a login box they could not answer.
-      #   - It was the SAME password on all three browsers, so it was weaker
-      #     than the thing it was sitting behind: one shared secret in front of
-      #     three per-user ones.
-      #
-      # The router checks the key against the database before a single byte
-      # reaches this container, so an unauthenticated request never arrives.
-      # ====================================================================
-      # THE PROXY FLAGS ARE LOAD-BEARING, NOT A PREFERENCE.
-      # ====================================================================
-      # This container has no route out, so without them Chromium loads
-      # nothing at all. With them, every request goes through the filter.
-      #
-      # --proxy-bypass-list is <-loopback> on purpose: Chromium bypasses the
-      # proxy for "local" addresses by default, and local includes the private
-      # ranges this whole design exists to keep it away from.
-      # ====================================================================
-      # THE TRUSTWORTHY-ORIGIN FLAG IS WHY THE ADDRESS BAR STOPS SAYING
-      # "NOT SECURE" ON OUR OWN PAGES.
-      # ====================================================================
-      #
-      # Two origins in this browser are plain http and cannot be anything else:
-      # the startup/new-tab page and the search box. Both are answered by the
-      # proxy itself and never leave the machine — see SITE_HOST and
-      # SEARCH_HOST in browser/proxy.mjs — so there is no server to obtain a
-      # certificate for and no network hop to protect.
-      #
-      # Chromium does not know that, so it marked every new tab and every
-      # search as "Not secure". `--unsafely-treat-insecure-origin-as-secure`
-      # is the documented flag for exactly this case: it marks NAMED origins as
-      # potentially trustworthy. It is scoped to these two and changes nothing
-      # about how any real site is verified — unlike
-      # --ignore-certificate-errors, which would make every site on the
-      # internet unverifiable and must never appear here.
-      CHROME_CLI: >-
-        --proxy-server=http://casino-browser-proxy:3128
-        --proxy-bypass-list=<-loopback>
-        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-        --no-first-run
-        --no-default-browser-check
-        --disable-background-networking
-    volumes:
-      - casino-browser-5-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./certs:/certs:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      # The profile-wipe agent. A long-running service rather than a one-shot
-      # init hook: it has to keep polling for the whole life of the container.
-      - ./browser/services:/custom-services.d:ro
-    # Chromium will not start with the default 64MB of shared memory: tabs die
-    # with "Aw, Snap" and nothing in any log says why.
-    shm_size: 1gb
-    security_opt:
-      - seccomp:unconfined
-    # NO ports. The screen is reachable only through the router.
-    networks: [casino-browser-net]
-
-  casino-browser-6:
-    build:
-      context: .
-      dockerfile: browser/chromium.Dockerfile
-    image: casino/chromium:${CASINO_VERSION:-dev}
-    container_name: casino-browser-6
-    <<: *restart
-    environment:
-      PUID: 1000
-      PGID: 1000
-      # The agent inside the container reports as this. It is NOT trusted for
-      # anything — the proxy identifies a browser by the socket its request
-      # arrived on — but the agent needs to know which name to ask about.
-      BROWSER_MEMBER: casino-browser-6
-      TZ: ${CASINO_TZ:-America/Chicago}
-      # ====================================================================
-      # NO CUSTOM_USER / PASSWORD. THE SESSION KEY REPLACED THEM.
-      # ====================================================================
-      #
-      # The image can put HTTP basic auth on its own web UI, and this used to
-      # set it — from when there was one shared browser and no per-user
-      # credential. With /u/<slot>/<key>/ it became actively wrong:
-      #
-      #   - It prompted for a password the player was never given, on a link
-      #     that already carried their credential. The first thing anyone saw
-      #     was a login box they could not answer.
-      #   - It was the SAME password on all three browsers, so it was weaker
-      #     than the thing it was sitting behind: one shared secret in front of
-      #     three per-user ones.
-      #
-      # The router checks the key against the database before a single byte
-      # reaches this container, so an unauthenticated request never arrives.
-      # ====================================================================
-      # THE PROXY FLAGS ARE LOAD-BEARING, NOT A PREFERENCE.
-      # ====================================================================
-      # This container has no route out, so without them Chromium loads
-      # nothing at all. With them, every request goes through the filter.
-      #
-      # --proxy-bypass-list is <-loopback> on purpose: Chromium bypasses the
-      # proxy for "local" addresses by default, and local includes the private
-      # ranges this whole design exists to keep it away from.
-      # ====================================================================
-      # THE TRUSTWORTHY-ORIGIN FLAG IS WHY THE ADDRESS BAR STOPS SAYING
-      # "NOT SECURE" ON OUR OWN PAGES.
-      # ====================================================================
-      #
-      # Two origins in this browser are plain http and cannot be anything else:
-      # the startup/new-tab page and the search box. Both are answered by the
-      # proxy itself and never leave the machine — see SITE_HOST and
-      # SEARCH_HOST in browser/proxy.mjs — so there is no server to obtain a
-      # certificate for and no network hop to protect.
-      #
-      # Chromium does not know that, so it marked every new tab and every
-      # search as "Not secure". `--unsafely-treat-insecure-origin-as-secure`
-      # is the documented flag for exactly this case: it marks NAMED origins as
-      # potentially trustworthy. It is scoped to these two and changes nothing
-      # about how any real site is verified — unlike
-      # --ignore-certificate-errors, which would make every site on the
-      # internet unverifiable and must never appear here.
-      CHROME_CLI: >-
-        --proxy-server=http://casino-browser-proxy:3128
-        --proxy-bypass-list=<-loopback>
-        --unsafely-treat-insecure-origin-as-secure=http://search.boardwalk,http://b-casino.otmstudio.xyz
-        --no-first-run
-        --no-default-browser-check
-        --disable-background-networking
-    volumes:
-      - casino-browser-6-config:/config
-      - ./browser/policies:/etc/chromium/policies/managed:ro
-      - ./certs:/certs:ro
-      - ./browser/init:/custom-cont-init.d:ro
-      # The profile-wipe agent. A long-running service rather than a one-shot
-      # init hook: it has to keep polling for the whole life of the container.
-      - ./browser/services:/custom-services.d:ro
-    # Chromium will not start with the default 64MB of shared memory: tabs die
-    # with "Aw, Snap" and nothing in any log says why.
-    shm_size: 1gb
-    security_opt:
-      - seccomp:unconfined
-    # NO ports. The screen is reachable only through the router.
-    networks: [casino-browser-net]
-
-  # ---------------------------------------------------- casino-browser-proxy
-  # The browser's only way out, and the only way in to its screen.
-  #
-  #   :3128  filtering forward proxy   — refuses every private address, logs
-  #          every host to the watchdog via casino-www
-  #   :8080  screen gate               — forwards KasmVNC so Caddy can reach it
-  #
-  # On otmnet because Caddy must reach :8080 and because this is the container
-  # that is ALLOWED to have egress. It holds no DATABASE_URL and no session
-  # secret; watchdog lines are POSTed to casino-www, which owns the database.
-  casino-browser-proxy:
-    build:
-      context: .
-      dockerfile: browser/Dockerfile
-    image: casino/browser-proxy:${CASINO_VERSION:-dev}
-    container_name: casino-browser-proxy
-    <<: *restart
-    init: true
-    environment:
-      NODE_ENV: production
-      PROXY_PORT: 3128
-      ROUTER_PORT: 8080
-      BROWSER_MEMBER_PORT: 3000
-      # Must match the pool above. The router refuses to hand out a member it
-      # does not know about, so a mismatch fails closed.
-      BROWSER_POOL: casino-browser-1,casino-browser-2,casino-browser-3,casino-browser-4,casino-browser-5,casino-browser-6
-      BROWSER_APP_URL: http://casino-www:3030
-      # The watchdog. Without this the browser still works and nothing is
-      # recorded, which the proxy warns about loudly at boot.
-      BROWSER_LOG_URL: http://casino-www:3030/api/browser/log
-      BROWSER_LOG_TOKEN: ${CASINO_BROWSER_TOKEN:?set CASINO_BROWSER_TOKEN}
-      # ====================================================================
-      # THIS HOST RE-SIGNS OUTBOUND HTTPS (NORTON), AND IT IS NOT FREE.
-      # ====================================================================
-      #
-      # This said browsing was "unaffected" because the proxy does not decrypt
-      # CONNECT itself. That was the wrong end of the sentence: Norton Web/Mail
-      # Shield on the host terminates and re-signs every outbound TLS
-      # connection, which is why each browser has to install this root before
-      # any page will load at all.
-      #
-      # The cost is that search engines see a middlebox's TLS fingerprint under
-      # a Chrome User-Agent, and challenge it as automated traffic -- which is
-      # where the browsers' constant CAPTCHAs come from. The proxy checks for
-      # this at boot and says so in its log. Fixing it means excluding Docker's
-      # outbound traffic from Norton's encrypted-connection scanning, on the
-      # host; nothing in this stack can do it.
-      NODE_EXTRA_CA_CERTS: /certs/interception-ca.crt
-    volumes:
-      - ./certs:/certs:ro
-    networks: [casino-browser-net, otmnet]
-
-  # ---------------------------------------------------------- casino-migrate
-  # One-shot. Both app containers wait on it completing successfully, so a bad
-  # migration stops the deploy instead of letting them start against a schema
-  # they do not match.
-  #
-  # RUNS THE SEED TOO, ON EVERY DEPLOY. `src/server/play.ts` treats a missing
-  # game_configs row as "game disabled" rather than defaulting it, so a game
-  # added to the catalogue without a row here is unplayable. The seed is
-  # idempotent and uses `on conflict do nothing`, so operator changes to limits
-  # and edges survive a redeploy.
-  #
-  # Targets the `builder` stage because migrations and the seed run through tsx
-  # against src/, which the runtime images do not carry.
-  #
-  #   docker compose run --rm casino-migrate npm run admin:grant -- alice owner
+  # Runs once per start: updates the database, and adds games that are new. It leaves limits you
+  # changed in the panel alone. The other two wait for it, so they never see an old database.
   casino-migrate:
     build:
       context: .
@@ -775,23 +127,19 @@ services:
     restart: "no"
     command: ["sh", "-c", "npm run db:migrate && npm run db:seed"]
     environment:
-      NODE_ENV: production
-      DATABASE_URL: postgres://casino:${CASINO_DB_PASSWORD:?set CASINO_DB_PASSWORD}@casino-db:5432/casino
+      DATABASE_URL: *database-url
     depends_on:
       casino-db:
         condition: service_healthy
     networks: [casino-internal]
 
-  # --------------------------------------------------------------- casino-db
-  # Not on otmnet. On a shared network any stack can open a socket to any other
-  # stack's database, and one already resolved to the wrong one by accident.
   casino-db:
     image: postgres:17-alpine
     container_name: casino-db
-    <<: *restart
+    restart: unless-stopped
     environment:
       POSTGRES_USER: casino
-      POSTGRES_PASSWORD: ${CASINO_DB_PASSWORD:?set CASINO_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${CASINO_DB_PASSWORD:?set it in .env}
       POSTGRES_DB: casino
       POSTGRES_INITDB_ARGS: "--locale=C --encoding=UTF8"
     healthcheck:
@@ -804,23 +152,17 @@ services:
       - casino-db-data:/var/lib/postgresql/data
     networks: [casino-internal]
 
-  # ----------------------------------------------------------- casino-backup
-  # Nightly pg_dump with rotation, mirroring OTM's own. Its own container
-  # because pg_dump lives in the postgres image, and because a backup that
-  # depends on the app being healthy is one you cannot take when things are
-  # wrong.
-  #
-  # Writes to a .tmp name and renames on success. Rename is atomic, so a dump
-  # interrupted halfway can never be mistaken for a good one.
+  # A dump every night, kept for two weeks. It's written under another name first and checked,
+  # so a dump that was cut off never looks like a good one.
   casino-backup:
     image: postgres:17-alpine
     container_name: casino-backup
-    <<: *restart
+    restart: unless-stopped
     environment:
       PGHOST: casino-db
       PGUSER: casino
       PGDATABASE: casino
-      PGPASSWORD: ${CASINO_DB_PASSWORD:?set CASINO_DB_PASSWORD}
+      PGPASSWORD: ${CASINO_DB_PASSWORD:?set it in .env}
       BACKUP_INTERVAL_SECONDS: ${CASINO_BACKUP_INTERVAL_SECONDS:-86400}
       BACKUP_KEEP_DAYS: ${CASINO_BACKUP_KEEP_DAYS:-14}
     volumes:
@@ -853,80 +195,131 @@ services:
         condition: service_healthy
     networks: [casino-internal]
 
+  # ---------------------------------------------------------- rented browsers
+  # Only with `--profile browsers`. Without them the casino works the same, and the Browser page
+  # says that none is free.
+
+  # The filter every browser has to go through, and the router that shows a browser's screen to
+  # the player who rents it. It has no database password: it asks casino-www.
+  casino-browser-proxy:
+    <<: *app
+    build:
+      context: .
+      dockerfile: browser/Dockerfile
+    image: casino/browser-proxy:${CASINO_VERSION:-dev}
+    container_name: casino-browser-proxy
+    profiles: [browsers]
+    environment:
+      PROXY_PORT: 3128
+      ROUTER_PORT: 8080
+      BROWSER_MEMBER_PORT: 3000
+      BROWSER_POOL: *browser-pool
+      BROWSER_APP_URL: http://casino-www:3030
+      BROWSER_LOG_URL: http://casino-www:3030/api/browser/log
+      BROWSER_LOG_TOKEN: ${CASINO_BROWSER_TOKEN:?set it in .env}
+      BROWSER_PUBLIC_HOST: ${CASINO_BROWSER_HOST:-b-casino.otmstudio.xyz}
+      CASINO_APP_URL: ${CASINO_APP_URL:?set it in .env}
+    networks: [casino-browser-net, casino-edge]
+
+  casino-browser-1:
+    <<: *browser
+    container_name: casino-browser-1
+    environment:
+      <<: *browser-env
+      BROWSER_MEMBER: casino-browser-1
+    volumes:
+      - casino-browser-1-config:/config
+      - ./browser/policies:/etc/chromium/policies/managed:ro
+      - ./browser/init:/custom-cont-init.d:ro
+      - ./browser/services:/custom-services.d:ro
+      - ./certs:/certs:ro
+
+  casino-browser-2:
+    <<: *browser
+    container_name: casino-browser-2
+    environment:
+      <<: *browser-env
+      BROWSER_MEMBER: casino-browser-2
+    volumes:
+      - casino-browser-2-config:/config
+      - ./browser/policies:/etc/chromium/policies/managed:ro
+      - ./browser/init:/custom-cont-init.d:ro
+      - ./browser/services:/custom-services.d:ro
+      - ./certs:/certs:ro
+
+  casino-browser-3:
+    <<: *browser
+    container_name: casino-browser-3
+    environment:
+      <<: *browser-env
+      BROWSER_MEMBER: casino-browser-3
+    volumes:
+      - casino-browser-3-config:/config
+      - ./browser/policies:/etc/chromium/policies/managed:ro
+      - ./browser/init:/custom-cont-init.d:ro
+      - ./browser/services:/custom-services.d:ro
+      - ./certs:/certs:ro
+
+  casino-browser-4:
+    <<: *browser
+    container_name: casino-browser-4
+    environment:
+      <<: *browser-env
+      BROWSER_MEMBER: casino-browser-4
+    volumes:
+      - casino-browser-4-config:/config
+      - ./browser/policies:/etc/chromium/policies/managed:ro
+      - ./browser/init:/custom-cont-init.d:ro
+      - ./browser/services:/custom-services.d:ro
+      - ./certs:/certs:ro
+
+  casino-browser-5:
+    <<: *browser
+    container_name: casino-browser-5
+    environment:
+      <<: *browser-env
+      BROWSER_MEMBER: casino-browser-5
+    volumes:
+      - casino-browser-5-config:/config
+      - ./browser/policies:/etc/chromium/policies/managed:ro
+      - ./browser/init:/custom-cont-init.d:ro
+      - ./browser/services:/custom-services.d:ro
+      - ./certs:/certs:ro
+
+  casino-browser-6:
+    <<: *browser
+    container_name: casino-browser-6
+    environment:
+      <<: *browser-env
+      BROWSER_MEMBER: casino-browser-6
+    volumes:
+      - casino-browser-6-config:/config
+      - ./browser/policies:/etc/chromium/policies/managed:ro
+      - ./browser/init:/custom-cont-init.d:ro
+      - ./browser/services:/custom-services.d:ro
+      - ./certs:/certs:ro
+
+# Fixed names, so the data stays when this folder is renamed or moved.
 volumes:
-  # One profile per pool member: history, cookies, downloads, extensions.
-  #
-  # ==========================================================================
-  # A MEMBER IS BOUND TO A USER, NOT TO A SESSION.
-  # ==========================================================================
-  #
-  # These profiles persist, and there is no way to wipe one from outside the
-  # container without the Docker socket this stack deliberately does not have.
-  # So handing member 1 to Alice today and Bob tomorrow would hand Bob every
-  # site Alice stayed signed into — the obvious way a shared-browser system
-  # leaks accounts between people.
-  #
-  # Instead the app binds a member to a USER the first time they are issued a
-  # session, and reuses it for every session afterwards. A profile is therefore
-  # only ever inherited by the person who created it. The cost is that capacity
-  # is measured in people, not in concurrent sessions; the pool is sized for
-  # that, and adding a member is a copy-paste in this file.
-  #
-  # TREAT THESE VOLUMES AS SENSITIVE: anything signed into in a browser leaves
-  # a live session in one of them.
-  casino-browser-1-config:
-    name: casino-browser-1-config
-
-  casino-browser-2-config:
-    name: casino-browser-2-config
-
-  casino-browser-3-config:
-    name: casino-browser-3-config
-
-  casino-browser-4-config:
-    name: casino-browser-4-config
-
-  casino-browser-5-config:
-    name: casino-browser-5-config
-
-  casino-browser-6-config:
-    name: casino-browser-6-config
-
-  # Explicit names so the data survives the project directory being renamed or
-  # moved — which has already happened once in this estate.
-  casino-db-data:
-    name: casino-db-data
-  casino-backups:
-    name: casino-backups
-  casino-avatars:
-    name: casino-avatars
+  casino-db-data: { name: casino-db-data }
+  casino-backups: { name: casino-backups }
+  casino-avatars: { name: casino-avatars }
+  # Whatever a player signed in to is still signed in here. Treat these as private.
+  casino-browser-1-config: { name: casino-browser-1-config }
+  casino-browser-2-config: { name: casino-browser-2-config }
+  casino-browser-3-config: { name: casino-browser-3-config }
+  casino-browser-4-config: { name: casino-browser-4-config }
+  casino-browser-5-config: { name: casino-browser-5-config }
+  casino-browser-6-config: { name: casino-browser-6-config }
 
 networks:
-  # Shared, so Caddy can reach casino-www and casino-realtime. Every service on
-  # it is named casino-* for exactly that reason.
-  otmnet:
-    external: true
-    name: otmnet
-
-  # Data plane. `internal: true` — no route off the host, and no other stack is
-  # on it, so names here cannot collide with anyone else's.
+  # Can reach the internet: for email, Google sign-in and what the browsers load.
+  casino-edge:
+    name: casino-edge
+  # Can't. The database is only on this one.
   casino-internal:
     name: casino-internal
     internal: true
-
-  # ==========================================================================
-  # THE BROWSER'S CAGE. `internal: true` IS THE SECURITY CONTROL.
-  # ==========================================================================
-  #
-  # `casino-browser` is on this network and NOTHING ELSE, which means it has no
-  # default route: not to the internet, not to the LAN this host sits on, not to
-  # casino-db. Every packet it sends can only reach casino-browser-proxy,
-  # because there is nowhere else for it to go.
-  #
-  # This is the difference between a proxy that filters and a proxy that cannot
-  # be bypassed. Adding `otmnet` here — or to the browser service — would give
-  # it a route to the LAN, and the first thing anyone types into a browser that
-  # lives inside somebody else's network is the router's address.
   casino-browser-net:
     name: casino-browser-net
     internal: true

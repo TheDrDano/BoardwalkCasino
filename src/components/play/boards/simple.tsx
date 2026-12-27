@@ -105,7 +105,7 @@ export function DiceBoard({ result, input, setInput, busy }: BoardProps) {
 
         <div className="rounded-xl border border-line bg-sand/40 px-3 py-2 text-center">
           <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">Payout</p>
-          <p className="tnum font-black text-sunshine">{payout.toFixed(2)}×</p>
+          <p className="tnum font-black text-sunshine-deep">{payout.toFixed(2)}×</p>
         </div>
       </div>
     </div>
@@ -316,7 +316,7 @@ export function CoinflipBoard({ result, round, input, setInput, busy, act }: Boa
             </Button>
             <p className="text-center text-xs text-ink-faint">
               Next flip pays{" "}
-              <span className="tnum font-bold text-sunshine">
+              <span className="tnum font-bold text-sunshine-deep">
                 {(state?.next ?? 1.98).toFixed(2)}×
               </span>
             </p>
@@ -332,7 +332,7 @@ export function CoinflipBoard({ result, round, input, setInput, busy, act }: Boa
                 className={cn(
                   "rounded-xl border py-4 text-sm font-black capitalize transition-colors",
                   side === value
-                    ? "border-sunshine/60 bg-sunshine/15 text-sunshine"
+                    ? "border-sunshine/60 bg-sunshine/15 text-sunshine-deep"
                     : "border-line bg-sand/40 text-ink-faint hover:text-ink",
                 )}
               >
@@ -461,7 +461,7 @@ export function ScratchBoard({ result, busy }: BoardProps) {
       {result && allOpen ? (
         <p className="text-center text-sm font-bold">
           {result.multiplier > 0 ? (
-            <span className="text-sunshine">
+            <span className="text-sunshine-deep">
               <span className="inline-flex items-center gap-1.5">
                 {result.detail.winningCount as number} ×
                 <Icon name={SCRATCH_ICONS[winningSymbol ?? ""] ?? "question"} size={18} />

@@ -13,6 +13,7 @@ const dev = process.env.NODE_ENV === "development";
  */
 const nextConfig: NextConfig = {
   output: dev ? undefined : "export",
+  agentRules: false,
   outputFileTracingRoot: root,
   // Components, styles and shared rules live next to this folder, not in it.
   turbopack: { root },

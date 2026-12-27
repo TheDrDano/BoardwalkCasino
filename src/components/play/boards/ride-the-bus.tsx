@@ -104,7 +104,7 @@ export function RideTheBusBoard({ result, revealing, round, busy, act }: BoardPr
             <div
               key={s.key}
               className={cn(
-                "flex-1 rounded-lg border-2 px-2 py-1.5 text-center transition-colors",
+                "min-w-0 flex-1 rounded-lg border-2 px-1 py-1.5 text-center transition-colors sm:px-2",
                 lost
                   ? "border-berry bg-berry-wash"
                   : done
@@ -117,7 +117,7 @@ export function RideTheBusBoard({ result, revealing, round, busy, act }: BoardPr
               <p className="text-[10px] font-black uppercase tracking-wide text-ink-faint">
                 {index + 1}
               </p>
-              <p className="truncate text-[11px] font-bold text-ink">{s.label}</p>
+              <p className="text-[11px] font-bold leading-tight text-ink">{s.label}</p>
             </div>
           );
         })}

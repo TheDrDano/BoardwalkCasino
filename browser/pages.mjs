@@ -28,6 +28,9 @@
 
 import { TOKENS_PER_MINUTE } from "../shared/browser-policy.mjs";
 
+/** Where players come from, and where these pages send them back to. */
+const CASINO = (process.env.CASINO_APP_URL ?? "https://casino.otmstudio.xyz").replace(/\/+$/, "");
+
 /**
  * BIG Studio's mark: a low sun over three boards of the pier.
  *
@@ -222,7 +225,7 @@ export function endedPage() {
       "Nothing is lost. Your browser keeps its history and logins, and a new session picks up " +
         "exactly where this one left off.",
     ],
-    action: { href: "https://casino.otmstudio.xyz/browser", label: "Get a new link" },
+    action: { href: `${CASINO}/browser`, label: "Get a new link" },
     meta: "Links are shown once, so if you have lost yours, opening a new one is the fix.",
   });
 }
@@ -241,7 +244,7 @@ export function brokePage() {
         "runs you negative and there is no bill waiting.",
       "Top up on the boardwalk and open a new session whenever you like.",
     ],
-    action: { href: "https://casino.otmstudio.xyz/rewards", label: "Get more tokens" },
+    action: { href: `${CASINO}/rewards`, label: "Get more tokens" },
     meta: "The meter runs whenever a session is open, so closing it when you finish is the cheapest habit.",
   });
 }
@@ -259,7 +262,7 @@ export function throttledPage() {
       "If this was you mistyping, wait a minute and use the full link exactly as it was given — " +
         "the key is long on purpose and is not meant to be typed by hand.",
     ],
-    action: { href: "https://casino.otmstudio.xyz/browser", label: "Back to the boardwalk" },
+    action: { href: `${CASINO}/browser`, label: "Back to the boardwalk" },
     meta: "Repeated attempts are recorded.",
   });
 }
@@ -277,7 +280,7 @@ export function offlinePage() {
       "Give it a moment and reload. If it keeps happening, opening a new session will place you " +
         "on a fresh one.",
     ],
-    action: { href: "https://casino.otmstudio.xyz/browser", label: "Open a new session" },
+    action: { href: `${CASINO}/browser`, label: "Open a new session" },
     meta: "Your history and logins are stored separately and are not affected.",
   });
 }
@@ -294,7 +297,7 @@ export function bannedPage() {
         "works — the games, the tables and your balance are untouched.",
       "If you think this is wrong, ask an operator.",
     ],
-    action: { href: "https://casino.otmstudio.xyz/", label: "Back to the boardwalk" },
+    action: { href: `${CASINO}/`, label: "Back to the boardwalk" },
   });
 }
 
@@ -310,7 +313,7 @@ export function pausedPage() {
         "nothing has been taken from it — the meter stops when a session ends.",
       "Try again a little later.",
     ],
-    action: { href: "https://casino.otmstudio.xyz/", label: "Back to the boardwalk" },
+    action: { href: `${CASINO}/`, label: "Back to the boardwalk" },
   });
 }
 

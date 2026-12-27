@@ -1,0 +1,54 @@
+# The only door into the casino at home. The Cloudflare Tunnel ends here.
+#
+#   OSapi   ->  /api/services/casino/api/*   the website's API
+#           ->  /api/services/casino/ws      the live games
+#   staff   ->  CASINO_MANAGE_HOST           the operator panel
+#   players ->  CASINO_BROWSER_HOST          a rented browser's screen
+#
+# Anything else is a 404.
+{
+	admin off
+	auto_https off
+	servers {
+		# The tunnel is on this machine or this network, so what it says about the visitor counts.
+		trusted_proxies static private_ranges
+	}
+}
+
+:8080 {
+	@panel host {$CASINO_MANAGE_HOST}
+	handle @panel {
+		reverse_proxy casino-www:3030
+	}
+
+	@screens host {$CASINO_BROWSER_HOST}
+	handle @screens {
+		reverse_proxy casino-browser-proxy:8080
+	}
+
+	# OSapi passes on the whole path, so the start of its route comes off here.
+	handle_path /api/services/casino/* {
+		handle /ws {
+			reverse_proxy casino-realtime:3031
+		}
+
+		# Only for the containers themselves: the browsers report in here, and these two
+		# health pages say more than the internet needs to know.
+		@internal path /api/browser /api/browser/* /api/health/*
+		handle @internal {
+			respond 404
+		}
+
+		handle /api/* {
+			reverse_proxy casino-www:3030
+		}
+
+		handle {
+			respond 404
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

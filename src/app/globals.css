@@ -1,4 +1,7 @@
-@import "tailwindcss";
+/* Two sites are built from this file, and the pages of one are outside this folder. */
+@import "tailwindcss" source(none);
+@source "../";
+@source "../../web/app";
 
 /* ==========================================================================
    Boardwalk — design tokens

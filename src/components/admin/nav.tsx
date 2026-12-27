@@ -21,7 +21,7 @@ export function PanelNav({ admin }: { admin: boolean }) {
   return (
     <nav aria-label="Panel" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
       {PAGES.filter((page) => admin || !page.admin).map(({ href, label }) => {
-        // "/" shows the overview too: the middleware serves it there.
+        // "/" shows the overview too: src/proxy.ts serves it there.
         const here =
           href === "/admin" ? path === "/admin" || path === "/" : path.startsWith(href);
         return (

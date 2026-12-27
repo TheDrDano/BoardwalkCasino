@@ -32,7 +32,7 @@ const REEL_TINTS = [
   "text-sea",
   "text-coral",
   "text-sunshine-deep",
-  "text-sunshine",
+  "text-sunshine-deep",
   "text-berry",
   "text-sunshine-deep",
   "text-coral-deep",
@@ -202,11 +202,11 @@ export function SlotsBoard({ result, busy }: BoardProps) {
   return (
     <div className="flex h-full flex-col justify-center gap-5">
       {showingFree ? (
-        <p className="text-center text-sm font-black uppercase tracking-wider text-sunshine animate-pulse-glow">
+        <p className="text-center text-sm font-black uppercase tracking-wider text-sunshine-deep animate-pulse-glow">
           Free spin {step} of {detail?.freeSpins.length} — wins tripled
         </p>
       ) : detail?.freeSpinCount ? (
-        <p className="text-center text-sm font-black uppercase tracking-wider text-sunshine">
+        <p className="text-center text-sm font-black uppercase tracking-wider text-sunshine-deep">
           {detail.scatterCount} scatters — {detail.freeSpinCount} free spins!
         </p>
       ) : null}

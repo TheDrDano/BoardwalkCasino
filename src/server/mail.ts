@@ -1,27 +1,13 @@
 import "server-only";
 
 /**
- * Sending email.
+ * Sending email, through Resend.
  *
- * ============================================================================
- * ONE RESEND ACCOUNT FOR THE WHOLE ESTATE, ONE VERIFIED SENDING DOMAIN.
- * ============================================================================
+ * Without a key, `send` says it couldn't deliver and writes the message to the log instead. It
+ * never throws: whoever calls it decides what a failed email means.
  *
- * The key and the from-address come from the environment and are the same ones
- * BIG Studio uses. The domain in MAIL_FROM (`update.otmstudio.xyz`) is the one
- * verified in Resend — sending from `casino.otmstudio.xyz` would simply be
- * rejected, however much more sense it appears to make. Only the display name
- * differs, so a player sees "BIG Studio" rather than the estate name.
- *
- * NO PROVIDER CONFIGURED IS A SUPPORTED STATE. `send` reports whether it
- * delivered and never throws; with nothing configured the message is written to
- * the log instead. That mattered when the key was missing and still matters
- * during an outage: the caller decides what a failure means, and for a signup
- * code the answer is "say so plainly", not "crash".
- *
- * EVERY MESSAGE IS SENT AS BOTH text AND html. A text-only email looks like a
- * system alert; an html-only one is blank in a client that refuses html, and is
- * more likely to be filtered. Both, always.
+ * Every message goes out as text and as HTML. Only text looks like a system alert, and only HTML
+ * is blank in some mail programs and more likely to be taken for spam.
  */
 
 const API_KEY = process.env.RESEND_API_KEY ?? "";
@@ -125,7 +111,7 @@ function shell(title: string, body: string): string {
 
     <tr><td style="background:#1b2340;padding:18px 24px;">
       <span style="color:#ffd166;font-size:17px;font-weight:800;letter-spacing:-0.01em;">
-        BIG Studio</span>
+        Boardwalk Casino</span>
       <span style="color:rgba(255,255,255,0.55);font-size:12px;padding-left:8px;">
         play-money arcade</span>
     </td></tr>
@@ -135,7 +121,7 @@ function shell(title: string, body: string): string {
     <tr><td style="padding:16px 24px 22px;">
       <div style="border-top:1px solid #f0e6d8;padding-top:14px;color:#8b8175;font-size:11.5px;
         line-height:1.6;">
-        BIG Studio is a play-money arcade. There is no real money in it, nothing to deposit and
+        Boardwalk Casino is a play-money arcade. There is no real money in it, nothing to deposit and
         nothing to withdraw.<br>
         A BIG Studio project.
       </div>
@@ -160,20 +146,20 @@ export function signupCodeEmail(code: string, username: string) {
   const safeName = escape(username);
 
   return {
-    subject: `${code} is your BIG Studio code`,
+    subject: `${code} is your Boardwalk Casino code`,
     text: [
-      `Your BIG Studio code is ${code}.`,
+      `Your Boardwalk Casino code is ${code}.`,
       "",
       `Enter it on the site to finish creating the account "${username}". It is good for one hour.`,
       "",
       "Until the code is entered, no account exists — if this was not you, nothing has been",
       "created and you can ignore this message.",
       "",
-      "BIG Studio is a play-money arcade. There is no real money in it, nothing to deposit and",
+      "Boardwalk Casino is a play-money arcade. There is no real money in it, nothing to deposit and",
       "nothing to withdraw.",
     ].join("\n"),
     html: shell(
-      "Your BIG Studio code",
+      "Your Boardwalk Casino code",
       `<h1 style="${H1}">Confirm your email</h1>
 <p style="${P}">Enter this code to finish creating <strong style="color:#2f2a24;">${safeName}</strong>.</p>
 
@@ -206,13 +192,13 @@ export function operatorEmail(subject: string, body: string, username: string) {
 
   return {
     subject,
-    text: [`Hello ${username},`, "", body, "", "— The BIG Studio team"].join("\n"),
+    text: [`Hello ${username},`, "", body, "", "The Boardwalk Casino team"].join("\n"),
     html: shell(
       subject,
       `<h1 style="${H1}">${escape(subject)}</h1>
 <p style="${P}">Hello ${safeName},</p>
 ${paragraphs}
-<p style="${MUTED}">You are receiving this because you have a BIG Studio account.</p>`,
+<p style="${MUTED}">You are receiving this because you have a Boardwalk Casino account.</p>`,
     ),
   };
 }

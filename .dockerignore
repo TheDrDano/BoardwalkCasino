@@ -2,8 +2,13 @@ node_modules
 .next
 .git
 .env
-.env.local
-npm-debug.log
-README.md
-tsconfig.tsbuildinfo
+.env.*
+!.env.example
+*.tsbuildinfo
+*.md
 docker-compose*.yml
+web/out
+web/.next
+.wrangler
+web/.wrangler
+web/.dev.vars

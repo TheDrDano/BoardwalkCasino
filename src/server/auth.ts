@@ -123,7 +123,7 @@ export function hasRole(user: User, minimum: Role): boolean {
 /**
  * The operator boundary.
  *
- * `src/middleware.ts` decides which SURFACE a hostname shows; this decides who
+ * `src/proxy.ts` decides which SURFACE a hostname shows; this decides who
  * may read across accounts. They are independent on purpose — a proxy
  * misconfiguration that routed the manage host's traffic to the wrong place
  * would still land here.

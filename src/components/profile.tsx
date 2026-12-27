@@ -145,7 +145,7 @@ export function Profile() {
         <Stat label="Best multi" value={`${user.biggestMultiplier.toFixed(2)}×`} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <Panel>
             <LevelPanel totalWagered={user.totalWagered} levelOverride={user.levelOverride} />

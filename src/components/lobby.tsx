@@ -101,7 +101,7 @@ export function Lobby() {
         </Panel>
         <Panel className="py-3">
           <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">Wagered · 24h</p>
-          <p className="text-2xl font-black text-sunshine">
+          <p className="text-2xl font-black text-sunshine-deep">
             <Chips credits={data?.today.wagered ?? 0} compact />
           </p>
         </Panel>

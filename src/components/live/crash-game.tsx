@@ -255,7 +255,7 @@ export function CrashGame({
         <Badge tone="sea">1% edge</Badge>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
         {/* ------------------------------------------------------ bet panel */}
         <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
           <StakeInput
@@ -466,7 +466,7 @@ export function CrashGame({
                     className={cn(
                       "tnum rounded-md px-1.5 py-0.5 text-[10px] font-bold",
                       round.point >= 10
-                        ? "bg-sunshine/20 text-sunshine"
+                        ? "bg-sunshine/20 text-sunshine-deep"
                         : round.point >= 2
                           ? "bg-grass/15 text-grass"
                           : "bg-berry/12 text-berry/80",
@@ -485,7 +485,7 @@ export function CrashGame({
               <h2 className="text-xs font-black uppercase tracking-wider text-ink-faint">
                 This round · {players.length}
               </h2>
-              <span className="text-xs font-bold text-sunshine">
+              <span className="text-xs font-bold text-sunshine-deep">
                 <Chips credits={players.reduce((sum, p) => sum + p.stake, 0)} compact />
               </span>
             </div>

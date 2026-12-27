@@ -272,9 +272,11 @@ export function SoloGame({
       ? "Place a chip first"
       : game.key === "roulette"
         ? "Spin"
-        : game.stateful || game.key === "baccarat"
-          ? "Deal"
-          : "Bet";
+        : game.key === "mines" || game.key === "coinflip"
+          ? "Start"
+          : game.stateful || game.key === "baccarat"
+            ? "Deal"
+            : "Bet";
 
   return (
     <div className="mx-auto max-w-[1400px] px-3 py-5 sm:px-5">
@@ -288,7 +290,7 @@ export function SoloGame({
         {!config.enabled ? <Badge tone="berry">Closed</Badge> : null}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
         {/* ------------------------------------------------------ bet panel */}
         <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
           <StakeInput

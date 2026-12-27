@@ -65,7 +65,7 @@ export function GameGrid({ games, disabled = [] }: { games: GameMeta[]; disabled
 
               <div className="mt-3 flex items-center justify-between border-t border-line/60 pt-2 text-[10px] font-bold uppercase tracking-wide">
                 <span className="text-ink-faint">{game.edgeLabel}</span>
-                <span className="text-sunshine/80">up to {game.maxWin}</span>
+                <span className="text-sunshine-deep">up to {game.maxWin}</span>
               </div>
 
               {isOff ? (

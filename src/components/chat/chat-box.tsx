@@ -132,7 +132,7 @@ export function ChatBox({
                   <span
                     className={cn(
                       "truncate text-xs font-bold",
-                      message.role === "player" ? "text-ink-soft" : "text-sunshine",
+                      message.role === "player" ? "text-ink-soft" : "text-sunshine-deep",
                     )}
                   >
                     {message.username}
