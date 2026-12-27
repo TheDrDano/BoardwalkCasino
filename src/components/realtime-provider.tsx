@@ -9,6 +9,8 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import { useSession } from "@/components/session";
 
@@ -51,7 +53,7 @@ type RealtimeValue = {
   send: (message: Message) => void;
   subscribe: (channel: string, handler: Handler) => () => void;
   /** Local balance nudge, for HTTP bets that settle outside the socket. */
-  setBalance: (balance: number) => void;
+  setBalance: Dispatch<SetStateAction<number>>;
   /**
    * Local turnover nudge.
    *

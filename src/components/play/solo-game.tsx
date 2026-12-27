@@ -10,7 +10,7 @@ import { Fit, type Size } from "@/components/play/fit";
 import { Lever } from "@/components/play/lever";
 import { useRealtime } from "@/components/realtime-provider";
 import { Badge, Button, Chips, Multiplier, Panel, StakeInput, Stat } from "@/components/ui";
-import { api, messageOf } from "@/lib/api";
+import { api, ApiFailure, messageOf } from "@/lib/api";
 import type { GameMeta } from "@/lib/games";
 import { parseChips } from "@shared/chips.mjs";
 import { totalStaked, type RouletteBet } from "@shared/roulette.mjs";
@@ -87,6 +87,14 @@ function revealMs(game: string, detail: Record<string, unknown>): number {
       return 0;
   }
 }
+
+/** Here you can bet again while the last ball is still falling, as often as you like. */
+const KEEPS_GOING = new Set(["plinko"]);
+/** Someone who clicks faster than the server takes bets has to wait this long in between. */
+const RETRY_MS = 260;
+const RETRIES = 20;
+/** A small win leaves the sign of a bigger one up for this long. */
+const CHEER_MS = 2_600;
 
 /** Games played by putting chips on a layout: the bet is what's on it, not the stake box. */
 const LAYOUT_TOTAL: Partial<Record<string, (input: Record<string, unknown>) => number>> = {
@@ -184,9 +192,22 @@ export function SoloGame({
   const [history, setHistory] = useState<number[]>([]);
   /** Since you opened this page. */
   const [session, setSession] = useState({ bets: 0, wagered: 0, profit: 0, best: 0 });
-  const [revealing, setRevealing] = useState(false);
-  /** Finishes a reveal early. Set while one is running. */
-  const finishReveal = useRef<(() => void) | null>(null);
+  /** How many results the board is still showing. */
+  const [showing, setShowing] = useState(0);
+  const revealing = showing > 0;
+  /** Finishes those reveals early. */
+  const reveals = useRef(new Set<() => void>());
+  /** Already paid out by the server, but not on screen yet. */
+  const held = useRef(0);
+
+  const keepsGoing = KEEPS_GOING.has(game.key);
+  /** Only when it keeps going: the last result that was fully shown, and the win to celebrate. */
+  const [landed, setLanded] = useState<Settled | null>(null);
+  const [cheer, setCheer] = useState<Settled | null>(null);
+  const cheered = useRef({ at: 0, multiplier: 0 });
+  /** Clicks the server hasn't answered yet. The first one is on its way. */
+  const queue = useRef<Array<{ stake: number; input: Record<string, unknown> }>>([]);
+  const [queued, setQueued] = useState({ count: 0, stake: 0 });
 
   const Board = BOARDS[game.key];
 
@@ -200,7 +221,7 @@ export function SoloGame({
   const unit = parseChips(stakeText) ?? 0;
   /** What the next bet costs. */
   const stake = layoutTotal ? layoutTotal(input) : unit;
-  const canAfford = stake > 0 && stake <= balance;
+  const canAfford = stake > 0 && stake <= balance - queued.stake;
   const withinLimits = stake >= config.minBet && stake <= config.maxBet;
 
   const call = useCallback(
@@ -229,10 +250,19 @@ export function SoloGame({
       setRound(null);
       setFairness(data.fairness);
 
+      const wait = revealMs(game.key, data.detail);
       const finish = () => {
-        finishReveal.current = null;
-        setRevealing(false);
-        setBalance(data.balance);
+        clearTimeout(timer);
+        reveals.current.delete(finish);
+        held.current -= data.payout;
+        setShowing((current) => current - 1);
+        setBalance((current) => current + data.payout);
+        setLanded(data);
+        const now = Date.now();
+        if (data.profit > 0 && (now - cheered.current.at > CHEER_MS || data.multiplier >= cheered.current.multiplier)) {
+          cheered.current = { at: now, multiplier: data.multiplier };
+          setCheer(data);
+        }
         // Keeps the header's level bar moving as you play, without a reload.
         if (typeof data.totalWagered === "number") setWagered(data.totalWagered);
         setHistory((current) => [data.multiplier, ...current].slice(0, 40));
@@ -244,29 +274,62 @@ export function SoloGame({
         }));
       };
 
-      const wait = revealMs(game.key, data.detail);
-      if (wait === 0) {
-        finish();
-        return;
-      }
-
       // The bet has been paid, but the winnings only show up with the result.
-      setBalance(data.balance - data.payout);
-      setRevealing(true);
-      const timer = setTimeout(finish, wait);
-      finishReveal.current = () => {
-        clearTimeout(timer);
-        finish();
-      };
+      held.current += data.payout;
+      setBalance(data.balance - held.current);
+      setShowing((current) => current + 1);
+      reveals.current.add(finish);
+      const timer = wait > 0 ? setTimeout(finish, wait) : undefined;
+      if (wait === 0) finish();
     },
     [setBalance, setWagered, game.key],
   );
 
   // Leaving in the middle of a spin still has to update the balance in the header.
-  useEffect(() => () => finishReveal.current?.(), []);
+  // Clicks that were still waiting aren't bets yet, so those are dropped.
+  useEffect(() => {
+    const running = reveals.current;
+    return () => {
+      queue.current = [];
+      running.forEach((finish) => finish());
+    };
+  }, []);
+
+  /** One bet for every click, in order, and as fast as the server takes them. */
+  const addBet = useCallback(async () => {
+    const line = queue.current;
+    const count = () =>
+      setQueued({ count: line.length, stake: line.reduce((sum, bet) => sum + bet.stake, 0) });
+    line.push({ stake, input });
+    count();
+    setError(null);
+    if (line.length > 1) return;
+
+    // A new line means the page was left, or that a bet failed.
+    let tries = 0;
+    while (line.length > 0 && queue.current === line) {
+      try {
+        const data = await api<Settled>(`/api/play/${game.key}`, { method: "POST", body: line[0] });
+        line.shift();
+        tries = 0;
+        applySettled(data);
+      } catch (problem) {
+        // Too fast. Nothing was bet, so the same one can go again.
+        if (problem instanceof ApiFailure && problem.status === 429 && tries < RETRIES) {
+          tries += 1;
+          await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+          continue;
+        }
+        line.length = 0;
+        setError(messageOf(problem));
+      }
+      count();
+    }
+  }, [stake, input, game.key, applySettled]);
 
   const placeBet = useCallback(async () => {
     if (!signedIn || !canAfford || !withinLimits) return;
+    if (keepsGoing) return addBet();
 
     if (game.stateful) {
       const data = await call(`/api/round/${game.key}`, "POST", { stake, input });
@@ -285,7 +348,7 @@ export function SoloGame({
 
     const data = await call(`/api/play/${game.key}`, "POST", { stake, input });
     if (data) applySettled(data);
-  }, [signedIn, canAfford, withinLimits, game, stake, input, call, applySettled, setBalance]);
+  }, [signedIn, canAfford, withinLimits, keepsGoing, addBet, game, stake, input, call, applySettled, setBalance]);
 
   const act = useCallback(
     async (action: Record<string, unknown>) => {
@@ -312,12 +375,13 @@ export function SoloGame({
         return;
       }
       event.preventDefault();
-      if (!busy && !revealing && !round) void placeBet();
+      // Holding it down would empty your balance when nothing makes it wait.
+      if (keepsGoing ? !event.repeat : !busy && !revealing && !round) void placeBet();
     };
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, revealing, round, placeBet]);
+  }, [busy, revealing, round, keepsGoing, placeBet]);
 
   const betLabel = round
     ? "Round in progress"
@@ -327,9 +391,15 @@ export function SoloGame({
         ? "Spin"
         : game.key === "mines" || game.key === "coinflip"
           ? "Start"
+          : keepsGoing
+            ? "Drop a ball"
           : game.stateful || game.key === "baccarat"
             ? "Deal"
             : "Bet";
+
+  const locked = !keepsGoing && (busy || revealing);
+  const shown = keepsGoing ? landed : revealing ? null : result;
+  const win = keepsGoing ? cheer : shown;
 
   const sizes = SIZES[game.key];
   const board = Board ? (
@@ -339,7 +409,7 @@ export function SoloGame({
       round={round}
       input={input}
       setInput={setInput}
-      busy={busy || revealing}
+      busy={busy || revealing || queued.count > 0}
       act={act}
       stake={unit}
       balance={balance}
@@ -369,7 +439,7 @@ export function SoloGame({
             balance={balance}
             min={config.minBet}
             max={config.maxBet}
-            disabled={busy || revealing || Boolean(round)}
+            disabled={locked || Boolean(round)}
             label={layoutTotal ? "Chip size" : undefined}
           />
 
@@ -389,11 +459,12 @@ export function SoloGame({
               className="w-full py-3.5 text-base"
               onClick={placeBet}
               disabled={
-                busy || revealing || Boolean(round) || !canAfford || !withinLimits || !config.enabled
+                locked || Boolean(round) || !canAfford || !withinLimits || !config.enabled
               }
             >
               {betLabel}
               {layoutTotal && stake > 0 ? <Chips credits={stake} /> : null}
+              {queued.count > 1 ? <span className="tnum opacity-80">+{queued.count - 1}</span> : null}
             </Button>
           ) : (
             <Link href="/register" className="block">
@@ -416,24 +487,25 @@ export function SoloGame({
             </p>
           ) : null}
 
-          {result && !revealing ? (
+          {shown ? (
             <div
-              key={result.betId}
+              // Popping up again for every ball would make it flicker.
+              key={keepsGoing ? game.key : shown.betId}
               className={cn(
                 "animate-pop rounded-xl border p-3 text-center",
-                result.profit > 0
+                shown.profit > 0
                   ? "border-grass/40 bg-grass/10"
-                  : result.profit === 0
+                  : shown.profit === 0
                     ? "border-line bg-mist"
                     : "border-berry/30 bg-berry/8",
               )}
             >
-              <Multiplier value={result.multiplier} className="text-2xl" />
+              <Multiplier value={shown.multiplier} className="text-2xl" />
               <p className="mt-0.5">
                 <Chips
-                  credits={result.profit}
+                  credits={shown.profit}
                   showSign
-                  className={result.profit > 0 ? "text-grass" : "text-ink-faint"}
+                  className={shown.profit > 0 ? "text-grass" : "text-ink-faint"}
                 />
               </p>
             </div>
@@ -477,8 +549,8 @@ export function SoloGame({
           {sizes ? <Fit sizes={sizes}>{board}</Fit> : board}
           <Celebrate
             win={
-              result && !revealing && result.profit > 0
-                ? { id: result.betId, multiplier: result.multiplier, profit: result.profit }
+              win && win.profit > 0
+                ? { id: win.betId, multiplier: win.multiplier, profit: win.profit }
                 : null
             }
           />

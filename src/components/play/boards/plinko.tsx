@@ -10,8 +10,13 @@ import { PLINKO_TABLES } from "@shared/plinko.mjs";
 
 type Risk = "low" | "medium" | "high";
 
-/** The ball goes on bouncing in its slot for a moment after it counts. */
+/** A ball goes on bouncing in its slot for a moment after it counts, and then makes room. */
 const SETTLE_MS = 700;
+const FADE_MS = 400;
+/** One after the other, so you can tell the balls apart. */
+const TINTS = ["coral", "sunshine", "grass", "berry"];
+
+type Drop = { id: string; fall: Fall; from: number; rows: number; risk: Risk; bucket: number; tint: string };
 const SLOT_HEIGHT = 0.62;
 
 export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
@@ -24,11 +29,9 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
   }, [input.rows, setInput]);
 
   const detail = result?.detail as { path: number[]; bucket: number; rows: number; risk: Risk } | undefined;
-  // Another board was chosen after this drop, so there's no ball on it.
-  const onThisBoard = detail?.rows === rows && detail.risk === risk;
-
-  const run = useRef<{ id: string; fall: Fall } | null>(null);
-  const clock = useRef(0);
+  /** From old to new. The newest one stays in its slot until the next one falls. */
+  const drops = useRef<Drop[]>([]);
+  const dropped = useRef(0);
 
   const { canvas, repaint } = useStage((ctx, width, height) => {
     const across = rows + 2.3;
@@ -41,18 +44,23 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
     const above = (height - down * unit) / 2;
     const y = (at: number) => above + (DROP + 0.25 + at) * unit;
 
-    const fall = onThisBoard ? run.current?.fall : undefined;
-    const now = clock.current;
+    const time = performance.now();
+    // When another board is chosen, the last ball doesn't belong on it.
+    const newest = drops.current.at(-1);
+    const balls = drops.current
+      .filter((drop) => drop.rows === rows && drop.risk === risk)
+      .map((drop) => ({ ...drop, now: time - drop.from, past: time - drop.from - drop.fall.landed }))
+      .filter((drop) => drop.id === newest?.id || drop.past < SETTLE_MS + FADE_MS);
 
     /* ------------------------------------------------------------- slots */
-    const landed = fall && now >= fall.landed;
     const top = y((rows - 1) * ROW_HEIGHT + FLOOR + BALL + 0.04);
     const slotWidth = unit * stretch * 0.92;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     table.forEach((pays, slot) => {
-      const hit = landed && slot === detail!.bucket;
-      const press = hit ? Math.max(0, 1 - (now - fall.landed) / 260) * unit * 0.16 : 0;
+      const last = balls.findLast((ball) => ball.bucket === slot && ball.past >= 0);
+      const hit = last !== undefined;
+      const press = hit ? Math.max(0, 1 - last.past / 260) * unit * 0.16 : 0;
       ctx.fillStyle = hit
         ? "white"
         : color(pays >= 10 ? "berry" : pays >= 3 ? "coral" : pays >= 1 ? "sunshine" : "sea");
@@ -67,10 +75,16 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
     });
 
     /* -------------------------------------------------------------- pegs */
+    const glows = new Map<number, number>();
+    for (const { fall, now } of balls) {
+      for (const { row, peg, at } of fall.hits) {
+        const glow = 1 - (now - at) / 420;
+        if (at <= now && glow > (glows.get(row * 100 + peg) ?? 0)) glows.set(row * 100 + peg, glow);
+      }
+    }
     for (let row = 0; row < rows; row += 1) {
       for (let peg = 0; peg < pegsIn(row); peg += 1) {
-        const hit = fall?.hits.find((h) => h.row === row && h.peg === peg && h.at <= now);
-        const glow = hit ? Math.max(0, 1 - (now - hit.at) / 420) : 0;
+        const glow = glows.get(row * 100 + peg) ?? 0;
         const cx = x(pegX(row, peg));
         const cy = y(row * ROW_HEIGHT);
         if (glow > 0) {
@@ -86,37 +100,59 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
       }
     }
 
-    /* -------------------------------------------------------------- ball */
-    if (!fall) return;
-    for (let back = landed ? 0 : 6; back >= 0; back -= 1) {
-      const ball = ballAt(fall, now - back * 22);
-      const cx = x(ball.x);
-      const cy = y(ball.y);
-      const radius = unit * BALL;
-      if (back > 0) {
-        ctx.globalAlpha = 0.05 * (7 - back);
-        ctx.fillStyle = color("sunshine");
-      } else {
-        ctx.globalAlpha = 1;
-        const shine = ctx.createRadialGradient(cx - radius * 0.35, cy - radius * 0.4, radius * 0.1, cx, cy, radius);
-        shine.addColorStop(0, "white");
-        shine.addColorStop(0.35, color("coral"));
-        shine.addColorStop(1, color("coral-deep"));
-        ctx.fillStyle = shine;
+    /* ------------------------------------------------------------- balls */
+    const radius = unit * BALL;
+    for (const { id, fall, tint, now, past } of balls) {
+      const here = id === newest?.id ? 1 : Math.min(1, 1 - (past - SETTLE_MS) / FADE_MS);
+      const paint = color(tint);
+      const deep = color(`${tint}-deep`);
+      for (let back = past >= 0 ? 0 : 6; back >= 0; back -= 1) {
+        const ball = ballAt(fall, now - back * 22);
+        const cx = x(ball.x);
+        const cy = y(ball.y);
+        if (back > 0) {
+          ctx.globalAlpha = 0.05 * (7 - back);
+          ctx.fillStyle = paint;
+        } else {
+          ctx.globalAlpha = here;
+          const shine = ctx.createRadialGradient(cx - radius * 0.35, cy - radius * 0.4, radius * 0.1, cx, cy, radius);
+          shine.addColorStop(0, "white");
+          shine.addColorStop(0.35, paint);
+          shine.addColorStop(1, deep);
+          ctx.fillStyle = shine;
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fill();
     }
+    ctx.globalAlpha = 1;
   });
 
-  usePlayback(result?.betId, plinkoMs(detail?.rows ?? rows) + SETTLE_MS, (elapsed) => {
-    if (run.current?.id !== result!.betId) {
-      run.current = { id: result!.betId, fall: dropBall(detail!.path, plinkoMs(detail!.rows)) };
-    }
-    clock.current = elapsed;
-    repaint();
-  });
+  // The newest ball lands last, so by the time it's done, so are the ones before it.
+  const landMs = plinkoMs(detail?.rows ?? rows);
+  usePlayback(
+    result?.betId,
+    landMs + SETTLE_MS + FADE_MS,
+    (elapsed) => {
+      const now = performance.now();
+      if (drops.current.at(-1)?.id !== result!.betId) {
+        drops.current = drops.current.filter((drop) => now - drop.from < drop.fall.landed + SETTLE_MS + FADE_MS);
+        drops.current.push({
+          id: result!.betId,
+          fall: dropBall(detail!.path, landMs),
+          from: now - elapsed,
+          rows: detail!.rows,
+          risk: detail!.risk,
+          bucket: detail!.bucket,
+          tint: TINTS[dropped.current % TINTS.length],
+        });
+        dropped.current += 1;
+      }
+      repaint();
+    },
+    landMs,
+  );
 
   return (
     <div className="flex min-h-[520px] flex-1 flex-col gap-4">
