@@ -83,10 +83,20 @@ These steps use `casino.example.com` for players and `m-casino.example.com` for 
 
 ### 1. Start the casino at home
 
-On the Linux machine. The repository is private, so sign in to GitHub there first, such as with `gh auth login`.
+The repository is private, and GitHub doesn't accept your password here. So give the Linux machine a key of its own, which can only read this one repository:
 
 ```sh
-git clone https://github.com/TheDrDano/BoardwalkCasino.git
+mkdir -p ~/.ssh
+ssh-keygen -t ed25519 -N "" -C boardwalk-server -f ~/.ssh/boardwalk
+cat ~/.ssh/boardwalk.pub
+```
+
+Copy the line that starts with `ssh-ed25519`. On GitHub, open [this repository's deploy keys](https://github.com/TheDrDano/BoardwalkCasino/settings/keys), select **Add deploy key** and paste it. Leave **Allow write access** off.
+
+Then get the casino and start it:
+
+```sh
+git clone -c core.sshCommand="ssh -i ~/.ssh/boardwalk" git@github.com:TheDrDano/BoardwalkCasino.git
 cd BoardwalkCasino
 cp .env.example .env
 nano .env
