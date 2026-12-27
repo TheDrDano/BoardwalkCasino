@@ -1,92 +1,46 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Host-based surface routing.
+ * Which address shows what.
  *
- * One image serves two hostnames:
+ * One server answers two: the API that the public site calls through OSapi, and the operator
+ * panel on its own hostname. This only decides what a hostname shows. Who may use the panel is
+ * checked by requireOperator() on every page and requireRole() in every action.
  *
- *   casino.otmstudio.xyz     the casino. /admin* does not exist here.
- *   m-casino.otmstudio.xyz   the operator panel. Only /admin* exists.
- *
- * ============================================================================
- * ONE LABEL, HYPHENATED. `m-casino`, NEVER `manage.casino`.
- * ============================================================================
- *
- * Cloudflare's universal certificate covers exactly one label under the apex.
- * A two-label name fails TLS on its very first request, with an error the
- * browser reports as its own problem rather than as a certificate one. The
- * estate's one-label rule is in Docs/ARCHITECTURE.md, and `manage-charter` and
- * `m-dash.eclipsehosts.xyz` are the existing worked examples.
- *
- * `manage.otmstudio.xyz` was not an option regardless — it is OTM's own control
- * plane and has been since before this product existed. Two Caddy site blocks
- * for one hostname is a config that fails to parse, and Caddy then keeps
- * serving the PREVIOUS config, so the symptom would have been "the casino is
- * unreachable" with nothing in its own logs.
- *
- * ============================================================================
- * THIS IS NOT THE SECURITY BOUNDARY.
- * ============================================================================
- *
- * Middleware decides which surface a hostname SHOWS. `requireRole()` in
- * src/server/auth.ts decides who may read across accounts, server-side, on
- * every admin page and every admin action. The split is enforced a third time
- * in the Caddyfile, so one control travels with the app and one with the
- * deployment and they fail independently.
+ * The panel's name has to be one label (`m-casino`, not `manage.casino`): Cloudflare's free
+ * certificate covers one label under the domain and no more.
  */
-
 const MANAGE_HOST = (process.env.CASINO_MANAGE_HOST ?? "m-casino.otmstudio.xyz").toLowerCase();
 
-/** Paths the operator panel needs even though they are not /admin. */
-const MANAGE_ALLOWED = ["/admin", "/login", "/logout", "/api/health", "/api/admin"];
+const PANEL_PATHS = ["/admin", "/login", "/api/health", "/api/avatars"];
 
-function hostOf(request: NextRequest): string {
-  // Behind Cloudflare and Caddy the original host arrives in X-Forwarded-Host;
-  // `request.nextUrl.host` is the internal container address.
-  const forwarded = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
-  return forwarded.split(",")[0]?.trim().split(":")[0]?.toLowerCase() ?? "";
-}
+const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 export function middleware(request: NextRequest) {
-  const host = hostOf(request);
   const { pathname } = request.nextUrl;
+  // Caddy and OSapi both pass the address the visitor typed in X-Forwarded-Host.
+  const forwarded = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
+  const host = forwarded.split(",")[0].trim().split(":")[0].toLowerCase();
 
-  if (host === MANAGE_HOST) {
-    // The panel's front door is /admin, not the casino lobby.
-    if (pathname === "/") {
-      return NextResponse.rewrite(new URL("/admin", request.url));
-    }
+  if (host !== MANAGE_HOST) {
+    return under(pathname, "/api") ? NextResponse.next() : nothingHere();
+  }
 
-    const allowed = MANAGE_ALLOWED.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-    );
+  if (pathname === "/") return NextResponse.rewrite(new URL("/admin", request.url));
+  if (!PANEL_PATHS.some((prefix) => under(pathname, prefix))) return nothingHere();
 
-    // THE CASINO ITSELF DOES NOT EXIST ON THIS HOSTNAME. Not the games, not the
-    // lobby, not the WebSocket. An operator panel that also happens to serve a
-    // playable casino is a panel whose Cloudflare Access policy is protecting
-    // the wrong thing.
-    if (!allowed) {
-      return NextResponse.rewrite(new URL("/admin/not-here", request.url));
-    }
-
-    const response = NextResponse.next();
-    // Belt and braces with the Caddyfile: this must never be cached anywhere
-    // between here and the operator's browser.
+  const response = NextResponse.next();
+  if (!under(pathname, "/api/avatars")) {
     response.headers.set("Cache-Control", "no-store, private");
-    response.headers.set("X-Robots-Tag", "noindex, nofollow");
-    return response;
   }
+  return response;
+}
 
-  // On every public hostname the operator panel does not exist.
-  if (pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/api/admin")) {
-    return NextResponse.rewrite(new URL("/admin/not-here", request.url));
-  }
-
-  return NextResponse.next();
+/** Says nothing about which addresses do exist. */
+function nothingHere() {
+  return new NextResponse("Nothing here.\n", { status: 404 });
 }
 
 export const config = {
-  // Skip Next's own assets. Matching them would add a middleware invocation to
-  // every chunk request for no decision.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|icon.svg).*)"],
 };

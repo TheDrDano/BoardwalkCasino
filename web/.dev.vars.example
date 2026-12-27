@@ -1,0 +1,4 @@
+# For `npm run preview:web`, which runs the site and its Worker on this computer.
+# Copy to web/.dev.vars. That file stays out of git.
+GATEWAY_URL=http://localhost:3040/api/services/casino
+OSAPI_KEY=local

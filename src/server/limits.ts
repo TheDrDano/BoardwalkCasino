@@ -42,7 +42,8 @@ function hit(key: string, limit: number, windowMs: number) {
  * Only the Worker holds the key that gets a request this far, so a visitor can't set this.
  */
 function clientIp(headers: Headers): string {
-  return headers.get("x-casino-client-ip") ?? "unknown";
+  // The operator panel isn't behind the Worker, and there Cloudflare's own header is right.
+  return headers.get("x-casino-client-ip") ?? headers.get("cf-connecting-ip") ?? "unknown";
 }
 
 const MINUTE = 60_000;

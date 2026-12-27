@@ -1,120 +1,116 @@
 import { asc } from "drizzle-orm";
+
 import { requireOperator } from "@/app/admin/guard";
-
+import { ActionForm, Field, inputClass, Submit } from "@/components/admin/form";
+import { PageTitle } from "@/components/admin/parts";
 import { Icon } from "@/components/icons";
-
-import { updateGame } from "@/server/admin";
-import { Badge, Panel } from "@/components/ui";
+import { Panel } from "@/components/ui";
 import { db } from "@/db";
 import { gameConfigs } from "@/db/schema";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { GAMES } from "@/lib/games";
+import { cn } from "@/lib/utils";
+import { setGameOpen, updateGame } from "@/server/admin/house";
 
 export const metadata = { title: "Games" };
 export const dynamic = "force-dynamic";
 
-export default async function AdminGamesPage() {
+/** The only games that work their prices out from this number. */
+const EDGE_GAMES = new Set(["dice", "limbo", "mines", "hilo", "coinflip", "ride-the-bus"]);
+/** Every table here has its own blinds and limits. */
+const TABLE_GAMES = new Set(["holdem", "live-blackjack"]);
+
+export default async function GamesPage() {
   await requireOperator("admin");
 
-  const configs = await db.select().from(gameConfigs).orderBy(asc(gameConfigs.sortOrder));
+  const configs = new Map(
+    (await db.select().from(gameConfigs).orderBy(asc(gameConfigs.sortOrder))).map((row) => [row.key, row]),
+  );
 
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-black text-ink">Games</h1>
-
-      <Panel className="space-y-2 text-xs leading-relaxed text-ink-faint">
-        <p>
-          <strong className="text-ink-soft">Disabling a game closes the endpoint, not just the tile.</strong>{" "}
-          Every bet checks this row server-side, so a player with the page already open cannot keep
-          betting on a closed game.
+    <div>
+      <PageTitle title="Games">
+        <p className="max-w-xl text-sm text-ink-soft">
+          A closed game takes no new bets, not even from players who have it open. Rounds that are
+          already going can be finished.
         </p>
-        <p>
-          <strong className="text-ink-soft">House edge only applies to the games that use it.</strong>{" "}
-          Dice, Limbo, Mines, Hi-Lo, Wheel, Crash and Coin Flip price their payout from it. Roulette,
-          Baccarat, Blackjack, Video Poker, Keno, Plinko, Sic Bo, Slots, War and Scratch carry the
-          edge in their own payout tables — those are seeded at 0 here, and raising the number
-          would charge the edge twice.
-        </p>
-      </Panel>
+      </PageTitle>
 
-      <div className="space-y-2">
-        {configs.map((config) => {
-          const meta = GAMES_BY_KEY[config.key];
+      <Panel className="divide-y divide-line/60 overflow-hidden p-0">
+        {GAMES.map((game) => {
+          const config = configs.get(game.key);
+          if (!config) return null;
 
           return (
-            <Panel key={config.key} className="p-3">
-              <form action={updateGame} className="flex flex-wrap items-end gap-3">
-                <input type="hidden" name="key" value={config.key} />
+            <div
+              key={game.key}
+              className={cn(
+                "grid items-center gap-x-6 gap-y-3 px-4 py-3 md:grid-cols-[14rem_9rem_1fr]",
+                !config.enabled && "bg-mist",
+              )}
+            >
+              <p className="flex items-center gap-2.5 font-bold text-ink">
+                <Icon name={game.icon} size={20} className={config.enabled ? "text-coral" : "text-ink-faint"} />
+                {game.name}
+                {game.kind === "live" ? <span className="text-xs font-bold text-sea-deep">live</span> : null}
+              </p>
 
-                <div className="min-w-[170px] flex-1">
-                  <p className="flex items-center gap-2 text-sm font-black text-ink">
-                    <Icon name={meta?.icon ?? "dice"} size={18} className="text-coral" />
-                    {meta?.name ?? config.key}
-                    {meta?.kind === "live" ? <Badge tone="berry">live</Badge> : null}
-                  </p>
-                  <p className="text-[11px] text-ink-faint">{config.key}</p>
-                </div>
+              <ActionForm action={setGameOpen} fields={{ key: game.key, open: String(!config.enabled) }}>
+                <Submit tone={config.enabled ? "good" : "bad"} confirm={config.enabled ? "Close it?" : undefined}>
+                  {config.enabled ? "Open" : "Closed"}
+                </Submit>
+              </ActionForm>
 
-                <label className="flex items-center gap-2 text-xs font-bold text-ink-soft">
-                  <input
-                    type="checkbox"
-                    name="enabled"
-                    defaultChecked={config.enabled}
-                    className="accent-grass"
-                  />
-                  Open
-                </label>
-
-                <label className="block">
-                  <span className="mb-1 block text-[10px] uppercase tracking-wide text-ink-faint">
-                    Min chips
-                  </span>
-                  <input
-                    name="minChips"
-                    type="number"
-                    step="0.01"
-                    defaultValue={config.minBet / 100}
-                    className="tnum w-24 rounded-lg border border-line bg-sand/70 px-2 py-1.5 text-xs outline-none focus:border-sea/60"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-1 block text-[10px] uppercase tracking-wide text-ink-faint">
-                    Max chips
-                  </span>
-                  <input
-                    name="maxChips"
-                    type="number"
-                    step="0.01"
-                    defaultValue={config.maxBet / 100}
-                    className="tnum w-28 rounded-lg border border-line bg-sand/70 px-2 py-1.5 text-xs outline-none focus:border-sea/60"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-1 block text-[10px] uppercase tracking-wide text-ink-faint">
-                    Edge (bp)
-                  </span>
-                  <input
-                    name="houseEdgeBp"
-                    type="number"
-                    min={0}
-                    max={2000}
-                    defaultValue={config.houseEdgeBp}
-                    className="tnum w-24 rounded-lg border border-line bg-sand/70 px-2 py-1.5 text-xs outline-none focus:border-sea/60"
-                  />
-                </label>
-
-                <button
-                  type="submit"
-                  className="rounded-lg border border-sea/40 bg-sea/10 px-4 py-2 text-xs font-bold text-sea hover:bg-sea/20"
-                >
-                  Save
-                </button>
-              </form>
-            </Panel>
+              {TABLE_GAMES.has(game.key) ? (
+                <p className="text-sm text-ink-soft">Each table has its own limits.</p>
+              ) : (
+                <ActionForm action={updateGame} fields={{ key: game.key }}>
+                  <Field label="Lowest bet" className="w-28">
+                    <input
+                      name="minBet"
+                      type="number"
+                      min={1}
+                      step={1}
+                      required
+                      defaultValue={config.minBet}
+                      className={cn(inputClass, "tnum w-full")}
+                    />
+                  </Field>
+                  <Field label="Highest bet" className="w-32">
+                    <input
+                      name="maxBet"
+                      type="number"
+                      min={1}
+                      step={1}
+                      required
+                      defaultValue={config.maxBet}
+                      className={cn(inputClass, "tnum w-full")}
+                    />
+                  </Field>
+                  {EDGE_GAMES.has(game.key) ? (
+                    <Field label="House edge, %" className="w-28">
+                      <input
+                        name="edge"
+                        type="number"
+                        min={0}
+                        max={20}
+                        step={0.01}
+                        required
+                        defaultValue={config.houseEdgeBp / 100}
+                        className={cn(inputClass, "tnum w-full")}
+                      />
+                    </Field>
+                  ) : (
+                    <p className="flex h-9 w-28 items-center text-xs text-ink-faint">
+                      Edge is in the payouts
+                    </p>
+                  )}
+                  <Submit>Save</Submit>
+                </ActionForm>
+              )}
+            </div>
           );
         })}
-      </div>
+      </Panel>
     </div>
   );
 }

@@ -1,9 +1,0 @@
-# Neon Vault is a play-money simulation, but it looks exactly like a real
-# casino — and a real casino's search result is a regulated thing in most of the
-# world. There is nothing to gain from ranking and a lot to explain if it does.
-#
-# The app also sets `robots: { index: false }` in src/app/layout.tsx; this file
-# is the half that works for crawlers which never render the page.
-
-User-agent: *
-Disallow: /

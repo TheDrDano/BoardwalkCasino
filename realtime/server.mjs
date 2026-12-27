@@ -236,6 +236,17 @@ const NEEDS_FRESH_USER = new Set([
   "bj:sit",
 ]);
 
+/**
+ * Whether an operator has closed this game. Players who are sitting down already may play on;
+ * nobody new gets a seat.
+ */
+async function isClosed(clientId, key) {
+  const [config] = await sql`select enabled from game_configs where key = ${key}`;
+  if (config?.enabled) return false;
+  hub.send(clientId, { t: "error", message: "This game is closed right now." });
+  return true;
+}
+
 async function handle(clientId, user, message) {
   if (NEEDS_FRESH_USER.has(message.t) && !(await hub.refreshUser(user))) return;
 
@@ -324,6 +335,7 @@ async function handle(clientId, user, message) {
 
     /* -------------------------------------------------------------- holdem */
     case "holdem:sit": {
+      if (await isClosed(clientId, "holdem")) return;
       const table = holdem.getTable(String(message.tableId));
       if (table) {
         await table.sit(clientId, user, Number(message.seat), message.buyIn);
@@ -348,6 +360,7 @@ async function handle(clientId, user, message) {
       return;
 
     case "holdem:create": {
+      if (await isClosed(clientId, "holdem")) return;
       const result = await holdem.createTable(user, message);
       if (!result.ok) {
         hub.send(clientId, { t: "error", message: result.error });
@@ -372,6 +385,7 @@ async function handle(clientId, user, message) {
 
     /* ----------------------------------------------------------- blackjack */
     case "bj:sit": {
+      if (await isClosed(clientId, "live-blackjack")) return;
       const table = bj.getTable(String(message.tableId));
       if (table) table.sit(clientId, user, Number(message.seat));
       return;
