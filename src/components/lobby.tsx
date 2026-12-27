@@ -33,7 +33,7 @@ export function Lobby() {
   const leaders = data?.leaders ?? [];
 
   return (
-    <div className="mx-auto max-w-[1600px] px-3 py-6 sm:px-5">
+    <div className="mx-auto max-w-[1800px] px-3 py-6 sm:px-5">
       {/* ------------------------------------------------------------- hero */}
       <section className="panel relative mb-8 overflow-hidden p-6 sm:p-10">
         <div

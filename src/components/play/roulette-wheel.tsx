@@ -1,25 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
+import { HUB, RING, ROTOR, spinTo, STUD_RADIUS, STUDS, TRACK, BALL, type Spinning } from "@/components/play/physics/roulette";
+import { usePlayback } from "@/components/play/stage";
 import { cn } from "@/lib/utils";
 import { pocketColor, WHEEL_ORDER } from "@shared/roulette.mjs";
 
 /**
- * The wheel. It turns one way while the ball runs the other way round the rim, slows down and
- * drops into the winning pocket.
+ * The wheel. The bowl stands still, and the wheel turns in it one way while the ball runs the
+ * other way. See physics/roulette.ts for how the ball moves.
  *
  * The server has already decided the pocket. Nothing here can change it: if the animation is
  * skipped or the tab is in the background, the result is the same.
  */
 
 const SLICE = 360 / WHEEL_ORDER.length;
-const WHEEL_TURNS = 3;
-const BALL_TURNS = 8;
 
-/** Ball distance from the centre, as a share of the radius. */
-const RIM = 0.95;
-const POCKET = 0.63;
+/** Someone can come in halfway through a live spin. They see the last part of one this long. */
+const SHORTEST_MS = 6_500;
+/** How long the wheel goes on turning after that. */
+const COAST_MS = 5_000;
 
 const FILL = {
   green: "var(--color-table-green)",
@@ -34,99 +35,125 @@ export type Spin = {
   durationMs: number;
 };
 
-/** SVG coordinates on a 200x200 wheel. Zero degrees is straight up, and angles run clockwise. */
+/** Zero degrees is straight up, and angles run clockwise. */
 function at(degrees: number, radius: number): [number, number] {
-  const radians = ((degrees - 90) * Math.PI) / 180;
-  return [100 + Math.cos(radians) * radius, 100 + Math.sin(radians) * radius];
+  const radians = (degrees * Math.PI) / 180;
+  return [Math.sin(radians) * radius, -Math.cos(radians) * radius];
 }
 
 const f = (n: number) => n.toFixed(2);
 
-function slicePath(index: number): string {
+function slicePath(index: number, outer: number, inner: number): string {
   const from = index * SLICE;
-  const [x1, y1] = at(from, 96);
-  const [x2, y2] = at(from + SLICE, 96);
-  const [x3, y3] = at(from + SLICE, 52);
-  const [x4, y4] = at(from, 52);
-  return `M${f(x1)} ${f(y1)}A96 96 0 0 1 ${f(x2)} ${f(y2)}L${f(x3)} ${f(y3)}A52 52 0 0 0 ${f(x4)} ${f(y4)}Z`;
+  const [x1, y1] = at(from, outer);
+  const [x2, y2] = at(from + SLICE, outer);
+  const [x3, y3] = at(from + SLICE, inner);
+  const [x4, y4] = at(from, inner);
+  return `M${f(x1)} ${f(y1)}A${outer} ${outer} 0 0 1 ${f(x2)} ${f(y2)}L${f(x3)} ${f(y3)}A${inner} ${inner} 0 0 0 ${f(x4)} ${f(y4)}Z`;
 }
 
 export function RouletteWheel({
   spin,
-  size = 300,
+  className,
   idleLabel = "Place your bets",
 }: {
   /** The current or last spin, or null before the first one. */
   spin: Spin | null;
-  size?: number;
+  /** Its width. It's as high as it is wide. */
+  className: string;
   idleLabel?: string;
 }) {
-  const [wheel, setWheel] = useState(0);
-  const [ball, setBall] = useState({ angle: 0, radius: RIM });
   const [landed, setLanded] = useState<string | null>(null);
+  const rotor = useRef<SVGSVGElement>(null);
+  const ball = useRef<SVGGElement>(null);
+  const shadow = useRef<SVGCircleElement>(null);
+  const run = useRef<{ id: string; motion: Spinning } | null>(null);
+  /** How far the wheel is turned. A new spin goes on from here. */
+  const turned = useRef(0);
 
-  // Angles only ever grow (the wheel) or shrink (the ball), so each spin carries on from where
-  // the last one stopped instead of jumping back.
-  const angles = useRef({ wheel: 0, ball: 0 });
+  const duration = spin?.durationMs ?? 0;
+  const whole = Math.max(duration, SHORTEST_MS);
 
-  useEffect(() => {
-    if (!spin) return;
+  usePlayback(
+    spin?.id,
+    duration + COAST_MS,
+    (elapsed) => {
+      if (run.current?.id !== spin!.id) {
+        const pocket = WHEEL_ORDER.indexOf(spin!.pocket);
+        run.current = { id: spin!.id, motion: spinTo(pocket, turned.current, whole / 1000) };
+      }
+      const { motion } = run.current!;
+      const time = (whole - duration + elapsed) / 1000;
+      turned.current = motion.wheelAt(time);
+      rotor.current!.style.transform = `rotate(${turned.current}rad)`;
 
-    const wheelTo = angles.current.wheel + 360 * WHEEL_TURNS + Math.random() * 360;
-    // The middle of the pocket, not its edge.
-    const pocketAt = wheelTo + (WHEEL_ORDER.indexOf(spin.pocket) + 0.5) * SLICE;
-    const back = (((angles.current.ball - pocketAt) % 360) + 360) % 360;
-    const ballTo = angles.current.ball - back - 360 * BALL_TURNS;
-    angles.current = { wheel: wheelTo, ball: ballTo };
-
-    setWheel(wheelTo);
-    setBall({ angle: ballTo, radius: RIM });
-
-    const drop = setTimeout(
-      () => setBall((current) => ({ ...current, radius: POCKET })),
-      spin.durationMs * 0.6,
-    );
-    const done = setTimeout(() => setLanded(spin.id), spin.durationMs);
-    return () => {
-      clearTimeout(drop);
-      clearTimeout(done);
-    };
-    // Keyed on the id alone: a new object for the same spin must not start it again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spin?.id]);
+      const spot = motion.ballAt(time);
+      const x = Math.sin(spot.angle) * spot.radius;
+      const y = -Math.cos(spot.angle) * spot.radius;
+      ball.current!.style.visibility = "visible";
+      // Closer to you is larger and further from its shadow.
+      ball.current!.setAttribute("transform", `translate(${f(x)} ${f(y)}) scale(${f(1 + spot.lift * 0.025)})`);
+      shadow.current!.setAttribute("cx", f(1 + spot.lift * 0.35));
+      shadow.current!.setAttribute("cy", f(1.4 + spot.lift * 0.5));
+      if (elapsed >= duration) setLanded(spin!.id);
+    },
+    duration,
+  );
 
   const rolling = spin !== null && landed !== spin.id;
-  const duration = spin?.durationMs ?? 0;
 
   return (
-    <div className="relative mx-auto shrink-0" style={{ width: size, height: size }}>
-      <div className="felt-rail absolute inset-0 rounded-full" />
+    <div className={cn("relative mx-auto aspect-square shrink-0", className)}>
+      {/* The bowl: the rail, the track the ball runs in, and the slope with its studs. */}
+      <svg viewBox="-104 -104 208 208" className="absolute inset-0 h-full w-full drop-shadow-lg" aria-hidden>
+        <defs>
+          <radialGradient id="bowl" cx="0" cy="0" r="104" gradientUnits="userSpaceOnUse">
+            <stop offset="0.76" stopColor="oklch(0.36 0.07 48)" />
+            <stop offset="0.85" stopColor="oklch(0.5 0.09 54)" />
+            <stop offset="0.865" stopColor="oklch(0.33 0.06 46)" />
+            <stop offset="0.93" stopColor="oklch(0.44 0.08 50)" />
+            <stop offset="0.94" stopColor="oklch(0.62 0.1 62)" />
+            <stop offset="1" stopColor="oklch(0.42 0.08 50)" />
+          </radialGradient>
+        </defs>
+        <circle r="104" fill="url(#bowl)" />
+        <circle r={TRACK + BALL + 1.4} fill="none" stroke="var(--color-sunshine)" strokeWidth="0.8" />
+        {Array.from({ length: STUDS }, (_, stud) => {
+          const degrees = ((stud + 0.5) * 360) / STUDS;
+          const [x, y] = at(degrees, STUD_RADIUS);
+          return (
+            <path
+              key={stud}
+              d="M0 -3L1.5 0L0 3L-1.5 0Z"
+              fill="var(--color-sunshine)"
+              stroke="rgba(0,0,0,.45)"
+              strokeWidth="0.4"
+              transform={`translate(${f(x)} ${f(y)}) rotate(${f(degrees + (stud % 2) * 90)})`}
+            />
+          );
+        })}
+      </svg>
 
       <svg
-        viewBox="0 0 200 200"
-        className="absolute inset-[3%] h-[94%] w-[94%]"
-        style={{
-          transform: `rotate(${wheel}deg)`,
-          transition: `transform ${duration}ms cubic-bezier(0.15, 0.6, 0.2, 1)`,
-        }}
+        ref={rotor}
+        viewBox="-104 -104 208 208"
+        className="absolute inset-0 h-full w-full will-change-transform"
         aria-hidden
       >
-        <circle cx="100" cy="100" r="100" fill="var(--color-table-green-deep)" />
+        <circle r={ROTOR + 0.8} fill="var(--color-sunshine-deep)" />
         {WHEEL_ORDER.map((number, index) => {
-          const [x, y] = at((index + 0.5) * SLICE, 85);
+          const [x, y] = at((index + 0.5) * SLICE, (ROTOR + RING) / 2);
+          const fill = FILL[pocketColor(number)];
           return (
             <g key={number}>
-              <path
-                d={slicePath(index)}
-                fill={FILL[pocketColor(number)]}
-                stroke="var(--color-sunshine)"
-                strokeWidth="0.7"
-              />
+              <path d={slicePath(index, ROTOR, RING)} fill={fill} stroke="var(--color-sunshine)" strokeWidth="0.5" />
+              <path d={slicePath(index, RING, HUB)} fill={fill} />
+              <path d={slicePath(index, RING, HUB)} fill="rgba(0,0,0,.3)" stroke="var(--color-sunshine)" strokeWidth="0.9" />
               <text
                 x={x}
                 y={y}
                 fill="white"
-                fontSize="9.5"
+                fontSize="9.2"
                 fontWeight="800"
                 textAnchor="middle"
                 dominantBaseline="central"
@@ -137,32 +164,30 @@ export function RouletteWheel({
             </g>
           );
         })}
-        <circle cx="100" cy="100" r="74" fill="none" stroke="rgba(0,0,0,.28)" strokeWidth="0.8" />
-        <circle cx="100" cy="100" r="52" fill="var(--color-sunshine-deep)" />
+        <circle r={HUB} fill="var(--color-sunshine-deep)" />
       </svg>
 
-      {/* The ball rides on a rotating layer, which is what makes its path a circle. */}
-      {spin ? (
-        <div
-          className="pointer-events-none absolute inset-[3%]"
-          data-testid="roulette-ball"
-          style={{
-            transform: `rotate(${ball.angle}deg)`,
-            transition: `transform ${duration}ms cubic-bezier(0.12, 0.55, 0.18, 1)`,
-          }}
-        >
-          <span
-            className="absolute left-1/2 h-[5.5%] w-[5.5%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-md ring-1 ring-black/30"
-            style={{
-              top: `${50 - ball.radius * 50}%`,
-              transition: `top ${ball.radius === RIM ? 200 : duration * 0.34}ms cubic-bezier(0.5, 0, 0.6, 1.4)`,
-            }}
-          />
-        </div>
-      ) : null}
+      <svg
+        viewBox="-104 -104 208 208"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        data-testid="roulette-ball"
+        aria-hidden
+      >
+        <defs>
+          <radialGradient id="ivory" cx="0.36" cy="0.3" r="0.75">
+            <stop offset="0" stopColor="white" />
+            <stop offset="0.6" stopColor="oklch(0.94 0.01 84)" />
+            <stop offset="1" stopColor="oklch(0.68 0.02 84)" />
+          </radialGradient>
+        </defs>
+        <g ref={ball} style={{ visibility: "hidden" }}>
+          <circle ref={shadow} r={BALL} fill="rgba(0,0,0,.4)" />
+          <circle r={BALL} fill="url(#ivory)" />
+        </g>
+      </svg>
 
       <div
-        className="absolute inset-[27%] flex items-center justify-center rounded-full border-4 border-sunshine-deep bg-paper text-center shadow-inner"
+        className="absolute inset-[29.5%] flex items-center justify-center rounded-full border-4 border-sunshine-deep bg-paper text-center shadow-inner"
         role="status"
         aria-live="polite"
       >
@@ -170,7 +195,7 @@ export function RouletteWheel({
           <span
             key={spin.id}
             className={cn(
-              "tnum animate-pop flex aspect-square w-[62%] items-center justify-center rounded-full text-3xl font-black text-white",
+              "tnum animate-pop flex aspect-square w-[68%] items-center justify-center rounded-full text-3xl font-black text-white",
               {
                 green: "bg-table-green",
                 red: "bg-table-red",

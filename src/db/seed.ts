@@ -36,12 +36,11 @@ const url = process.env.DATABASE_URL ?? "postgres://casino:casino@localhost:5434
 const OVERRIDES: Record<string, { minBet?: number; maxBet?: number; houseEdgeBp?: number }> = {
   // Keno's edge is baked into its paytable, not applied by the engine.
   keno: { houseEdgeBp: 0 },
-  // So is Plinko's, Slots', Scratch's, Roulette's, Baccarat's, Sic Bo's and
+  // So is Plinko's, Slots', Roulette's, Baccarat's, Sic Bo's and
   // Video Poker's — each carries the edge in its own payout table, and applying
   // houseEdgeBp on top would charge it twice.
   plinko: { houseEdgeBp: 0 },
   slots: { houseEdgeBp: 0 },
-  scratch: { houseEdgeBp: 0 },
   roulette: { houseEdgeBp: 0 },
   baccarat: { houseEdgeBp: 0 },
   sicbo: { houseEdgeBp: 0 },

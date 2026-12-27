@@ -244,7 +244,7 @@ export function CrashGame({
   }, [multiplier]);
 
   return (
-    <div className="mx-auto max-w-[1400px] px-3 py-5 sm:px-5">
+    <div className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
           <Icon name="arrowLeft" size={15} /> Lobby
@@ -255,7 +255,7 @@ export function CrashGame({
         <Badge tone="sea">1% edge</Badge>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* ------------------------------------------------------ bet panel */}
         <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
           <StakeInput
@@ -402,7 +402,7 @@ export function CrashGame({
         {/* ---------------------------------------------------------- board */}
         <div className="space-y-4">
           <Panel className="relative overflow-hidden p-0">
-            <div className="relative h-[300px] sm:h-[420px]">
+            <div className="relative h-[300px] sm:h-[max(420px,calc(100dvh-25rem))]">
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
                 <defs>
                   <linearGradient id="crash-fill" x1="0" y1="0" x2="0" y2="1">

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
 import { PokerFelt } from "@/components/live/poker-felt";
 import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
+import { Fit, type Size } from "@/components/play/fit";
 import { TableChat } from "@/components/live/table-chat";
 import { Badge, Button, Chips, Panel } from "@/components/ui";
 import { TABLE_LIMITS, validateTable } from "@shared/poker.mjs";
@@ -26,6 +27,9 @@ import { cn } from "@/lib/utils";
  * must not be: "the client hides the other hands" is not privacy, it is a
  * suggestion that anyone with a network tab can decline.
  */
+
+/** The table and the buttons below it. The chat may be further down. */
+const SIZES: Size[] = [{ width: 1180, height: 830 }];
 
 type Seat = {
   index: number;
@@ -189,7 +193,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
 
   if (!tableId) {
     return (
-      <div className="mx-auto max-w-4xl px-3 py-6 sm:px-5">
+      <div className="mx-auto max-w-6xl px-3 py-6 sm:px-5">
         <div className="mb-5 flex flex-wrap items-center gap-3">
           <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
             <Icon name="arrowLeft" size={15} /> Lobby
@@ -382,7 +386,8 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
   /* ----------------------------------------------------------------- table */
 
   return (
-    <div className="mx-auto max-w-6xl px-3 py-5 sm:px-5">
+    <Fit sizes={SIZES} max={1.6}>
+    <div className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-5">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -706,5 +711,6 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
         </p>
       ) : null}
     </div>
+    </Fit>
   );
 }

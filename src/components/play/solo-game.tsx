@@ -5,9 +5,10 @@ import { Icon } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BOARDS } from "@/components/play/boards";
+import { Fit, type Size } from "@/components/play/fit";
 import { Lever } from "@/components/play/lever";
 import { useRealtime } from "@/components/realtime-provider";
-import { Badge, Button, Chips, Multiplier, Panel, StakeInput } from "@/components/ui";
+import { Badge, Button, Chips, Multiplier, Panel, StakeInput, Stat } from "@/components/ui";
 import { api, messageOf } from "@/lib/api";
 import type { GameMeta } from "@/lib/games";
 import { parseChips } from "@shared/chips.mjs";
@@ -29,7 +30,11 @@ import { cn } from "@/lib/utils";
  * lets a double-click place two bets.
  */
 
-export const ROULETTE_SPIN_MS = 4_500;
+export const ROULETTE_SPIN_MS = 6_500;
+/** From the throw until the last die lies still. */
+export const DICE_MS = 2_700;
+/** From letting go of the ball until it's in a slot. */
+export const plinkoMs = (rows: number) => 900 + rows * 210;
 /** Time between cards when a hand is dealt or the dealer plays out. */
 export const CARD_MS = 420;
 
@@ -37,8 +42,8 @@ export const CARD_MS = 420;
  * How long the board needs to show a result, in milliseconds.
  *
  * Until then the balance, the banner and the winning number stay hidden, so the page never
- * gives away what the ball or the next card is about to show. Dice and limbo have nothing to
- * watch and settle at once.
+ * gives away what the ball or the next card is about to show. Limbo has nothing to watch and
+ * settles at once.
  *
  * This is for feel only. The token bucket in src/server/play.ts is the real rate limit.
  */
@@ -55,9 +60,9 @@ function revealMs(game: string, detail: Record<string, unknown>): number {
     case "slots":
       return 1_400;
     case "plinko":
-      return 1_100;
-    case "scratch":
-      return 900;
+      return plinkoMs(detail.rows as number);
+    case "dice":
+      return DICE_MS + 150;
     case "video-poker":
     case "hilo":
     case "ride-the-bus":
@@ -72,6 +77,28 @@ const LAYOUT_TOTAL: Partial<Record<string, (input: Record<string, unknown>) => n
   roulette: (input) => totalStaked((input.bets as RouletteBet[]) ?? []),
   baccarat: (input) =>
     Object.values((input.bets as Record<string, number>) ?? {}).reduce((sum, n) => sum + n, 0),
+};
+
+/**
+ * The size of each board, for making it larger. Dice and Plinko aren't here: they draw
+ * themselves to whatever size they get.
+ */
+const SIZES: Partial<Record<string, Size[]>> = {
+  roulette: [
+    { width: 760, height: 640, wide: true },
+  ],
+  blackjack: [{ width: 640, height: 450 }],
+  baccarat: [{ width: 600, height: 480 }],
+  "video-poker": [{ width: 520, height: 490 }],
+  hilo: [{ width: 520, height: 440 }],
+  "ride-the-bus": [{ width: 520, height: 430 }],
+  mines: [
+    { width: 420, height: 540 },
+    { width: 730, height: 400, wide: true },
+  ],
+  slots: [{ width: 600, height: 480 }],
+  limbo: [{ width: 460, height: 340 }],
+  coinflip: [{ width: 460, height: 400 }],
 };
 
 export type Fairness = { serverSeedHash: string; clientSeed: string; nonce: number };
@@ -137,6 +164,8 @@ export function SoloGame({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<number[]>([]);
+  /** Since you opened this page. */
+  const [session, setSession] = useState({ bets: 0, wagered: 0, profit: 0, best: 0 });
   const [revealing, setRevealing] = useState(false);
   /** Finishes a reveal early. Set while one is running. */
   const finishReveal = useRef<(() => void) | null>(null);
@@ -188,7 +217,13 @@ export function SoloGame({
         setBalance(data.balance);
         // Keeps the header's level bar moving as you play, without a reload.
         if (typeof data.totalWagered === "number") setWagered(data.totalWagered);
-        setHistory((current) => [data.multiplier, ...current].slice(0, 20));
+        setHistory((current) => [data.multiplier, ...current].slice(0, 40));
+        setSession((current) => ({
+          bets: current.bets + 1,
+          wagered: current.wagered + data.stake,
+          profit: current.profit + data.profit,
+          best: Math.max(current.best, data.multiplier),
+        }));
       };
 
       const wait = revealMs(game.key, data.detail);
@@ -278,9 +313,26 @@ export function SoloGame({
             ? "Deal"
             : "Bet";
 
+  const sizes = SIZES[game.key];
+  const board = Board ? (
+    <Board
+      result={result}
+      revealing={revealing}
+      round={round}
+      input={input}
+      setInput={setInput}
+      busy={busy || revealing}
+      act={act}
+      stake={unit}
+      balance={balance}
+    />
+  ) : (
+    <p className="text-sm text-ink-faint">This game has no board yet.</p>
+  );
+
   return (
-    <div className="mx-auto max-w-[1400px] px-3 py-5 sm:px-5">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+    <div className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
         <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
           <Icon name="arrowLeft" size={15} /> Lobby
         </Link>
@@ -290,9 +342,9 @@ export function SoloGame({
         {!config.enabled ? <Badge tone="berry">Closed</Badge> : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* ------------------------------------------------------ bet panel */}
-        <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
+        <Panel className="flex flex-col gap-4">
           <StakeInput
             value={stakeText}
             onChange={setStakeText}
@@ -370,12 +422,12 @@ export function SoloGame({
           ) : null}
 
           {history.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {history.map((multiplier, index) => (
                 <span
                   key={index}
                   className={cn(
-                    "tnum rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                    "tnum rounded-md px-2 py-1 text-xs font-bold",
                     multiplier >= 2
                       ? "bg-grass/15 text-grass"
                       : multiplier > 0
@@ -389,25 +441,22 @@ export function SoloGame({
             </div>
           ) : null}
 
+          {signedIn ? (
+            <div className="mt-auto space-y-2 max-lg:hidden">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">This session</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Stat label="Bets" value={session.bets} />
+                <Stat label="Best" value={`${session.best.toFixed(2)}×`} />
+                <Stat label="Wagered" value={<Chips credits={session.wagered} />} />
+                <Stat label="Result" value={<Chips credits={session.profit} showSign />} />
+              </div>
+            </div>
+          ) : null}
         </Panel>
 
         {/* ---------------------------------------------------------- board */}
-        <Panel className="min-h-[420px] p-4 sm:p-6">
-          {Board ? (
-            <Board
-              result={result}
-              revealing={revealing}
-              round={round}
-              input={input}
-              setInput={setInput}
-              busy={busy || revealing}
-              act={act}
-              stake={unit}
-              balance={balance}
-            />
-          ) : (
-            <p className="text-sm text-ink-faint">This game has no board yet.</p>
-          )}
+        <Panel className="flex min-h-[420px] flex-col p-4 sm:p-5 lg:min-h-[max(520px,calc(100dvh-8.5rem))]">
+          {sizes ? <Fit sizes={sizes}>{board}</Fit> : board}
         </Panel>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
 import { TableChat } from "@/components/live/table-chat";
+import { Fit, type Size } from "@/components/play/fit";
 import { RouletteFelt, type Spot } from "@/components/play/roulette-felt";
 import { RouletteWheel, type Spin } from "@/components/play/roulette-wheel";
 import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
@@ -19,10 +20,11 @@ import { settleSpin, totalStaked, type RouletteBet } from "@shared/roulette.mjs"
  * Live Roulette: one wheel, everyone's chips on the same felt.
  *
  * The server decides the number and sends it when the ball is released, with how long the spin
- * takes, so every screen shows the same ball landing at the same moment.
+ * takes. Every screen rolls its own ball, and they all land on that number at the same moment.
  */
 
 const BETTING_SECONDS = 20;
+const SIZES: Size[] = [{ width: 760, height: 640, wide: true }];
 
 type Player = {
   userId: string;
@@ -135,7 +137,7 @@ export function LiveRouletteGame({
   const outcome = pocket !== null && confirmedTotal > 0 ? settleSpin(confirmed, pocket) : null;
 
   return (
-    <div className="mx-auto max-w-[1400px] px-3 py-5 sm:px-5">
+    <div className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
           <Icon name="arrowLeft" size={15} /> Lobby
@@ -148,7 +150,7 @@ export function LiveRouletteGame({
 
       <JoinNotice feature="liveRounds" what="Live Roulette" />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
           <div className="space-y-2 text-center">
             <p className="text-sm font-black text-ink">
@@ -252,38 +254,47 @@ export function LiveRouletteGame({
         </Panel>
 
         <div className="min-w-0 space-y-4">
-          <Panel className="flex flex-col items-center gap-4 py-6">
-            <RouletteWheel
-              spin={spin}
-              size={290}
-              idleLabel={phase === "loading" ? "Connecting" : "Next spin starts soon"}
-            />
-            {history.length > 0 ? (
-              <div className="flex flex-wrap justify-center gap-1" aria-label="Last numbers, newest first">
-                {history.slice(0, 18).map((round) => (
-                  <span
-                    key={round.roundId}
-                    className={cn(
-                      "tnum min-w-6 rounded-md px-1.5 py-1 text-center text-[11px] font-black text-white",
-                      { green: "bg-table-green", red: "bg-table-red", black: "bg-table-black" }[round.color],
-                    )}
-                  >
-                    {round.pocket}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </Panel>
+          <Panel className="flex flex-col p-4 sm:p-5 lg:min-h-[max(520px,calc(100dvh-8.5rem))]">
+            <Fit sizes={SIZES}>
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col items-center gap-4 group-data-wide/fit:mx-auto group-data-wide/fit:w-[730px] group-data-wide/fit:flex-row group-data-wide/fit:gap-10">
+                  <RouletteWheel
+                    spin={spin}
+                    className="w-[min(100%,330px)]"
+                    idleLabel={phase === "loading" ? "Connecting" : "Next spin starts soon"}
+                  />
+                  {history.length > 0 ? (
+                    <div className="flex-1">
+                      <p className="mb-2 text-center text-[11px] font-bold uppercase tracking-wider text-ink-faint">
+                        Last numbers
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-1.5" aria-label="Last numbers, newest first">
+                        {history.slice(0, 18).map((round) => (
+                          <span
+                            key={round.roundId}
+                            className={cn(
+                              "tnum min-w-9 rounded-md px-1.5 py-1.5 text-center text-sm font-black text-white",
+                              { green: "bg-table-green", red: "bg-table-red", black: "bg-table-black" }[round.color],
+                            )}
+                          >
+                            {round.pocket}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
 
-          <Panel>
-            <RouletteFelt
-              bets={confirmed}
-              pending={pending}
-              winner={pocket}
-              disabled={!canBet}
-              onAdd={(spot: Spot) => setPending(addChip(pending, spot, unit))}
-              onRemove={(spot: Spot) => setPending(liftChip(pending, spot, unit))}
-            />
+                <RouletteFelt
+                  bets={confirmed}
+                  pending={pending}
+                  winner={pocket}
+                  disabled={!canBet}
+                  onAdd={(spot: Spot) => setPending(addChip(pending, spot, unit))}
+                  onRemove={(spot: Spot) => setPending(liftChip(pending, spot, unit))}
+                />
+              </div>
+            </Fit>
           </Panel>
 
           <Panel className="p-0">

@@ -2,9 +2,11 @@ import type { ComponentType } from "react";
 
 import type { BoardProps } from "@/components/play/solo-game";
 import { BaccaratBoard, BlackjackBoard, HiLoBoard, VideoPokerBoard } from "./cards";
-import { MinesBoard, PlinkoBoard } from "./grids";
+import { DiceBoard } from "./dice";
+import { MinesBoard } from "./mines";
+import { PlinkoBoard } from "./plinko";
 import { RideTheBusBoard } from "./ride-the-bus";
-import { CoinflipBoard, DiceBoard, LimboBoard, ScratchBoard } from "./simple";
+import { CoinflipBoard, LimboBoard } from "./simple";
 import { SlotsBoard } from "./slots";
 import { RouletteBoard } from "./table";
 
@@ -27,7 +29,6 @@ export const BOARDS: Record<string, ComponentType<BoardProps>> = {
   dice: DiceBoard,
   limbo: LimboBoard,
   coinflip: CoinflipBoard,
-  scratch: ScratchBoard,
 
   mines: MinesBoard,
   plinko: PlinkoBoard,

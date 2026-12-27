@@ -19,6 +19,7 @@ import {
 } from "@/components/ui";
 import { ChipStack } from "@/components/live/chip-stack";
 import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
+import { Fit, type Size } from "@/components/play/fit";
 import { TableChat } from "@/components/live/table-chat";
 import { parseChips } from "@shared/chips.mjs";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,9 @@ import { cn } from "@/lib/utils";
  * is hidden from everyone equally — so this table can take a single broadcast
  * payload rather than a per-recipient one.
  */
+
+/** The table and the buttons below it. The chat may be further down. */
+const SIZES: Size[] = [{ width: 1060, height: 660 }];
 
 type Hand = {
   cards: number[];
@@ -138,7 +142,7 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
 
   if (!tableId) {
     return (
-      <div className="mx-auto max-w-4xl px-3 py-6 sm:px-5">
+      <div className="mx-auto max-w-6xl px-3 py-6 sm:px-5">
         <div className="mb-5 flex flex-wrap items-center gap-3">
           <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
             <Icon name="arrowLeft" size={15} /> Lobby
@@ -186,7 +190,8 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-3 py-5 sm:px-5">
+    <Fit sizes={SIZES} max={1.6}>
+    <div className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-5">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -493,5 +498,6 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
         </p>
       ) : null}
     </div>
+    </Fit>
   );
 }

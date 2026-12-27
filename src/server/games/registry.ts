@@ -10,7 +10,6 @@ import { minesEngine } from "./mines";
 import { plinkoEngine } from "./plinko";
 import { rideTheBusEngine } from "./ride-the-bus";
 import { rouletteEngine } from "./roulette";
-import { scratchEngine } from "./scratch";
 import { slotsEngine } from "./slots";
 import { videoPokerEngine } from "./video-poker";
 import type { Engine, InstantEngine, StatefulEngine } from "./types";
@@ -33,7 +32,6 @@ const ENGINES = {
   plinko: plinkoEngine,
   roulette: rouletteEngine,
   baccarat: baccaratEngine,
-  scratch: scratchEngine,
   slots: slotsEngine,
   mines: minesEngine,
   blackjack: blackjackEngine,

@@ -9,9 +9,8 @@
  */
 
 import { GAMES } from "@/lib/games";
-import { SYMBOLS as SCRATCH } from "@/server/games/scratch";
 import { SYMBOLS as SLOTS, LINES, STRIPS, FREE_SPIN_MULTIPLIER } from "@/server/games/slots";
-import { plinkoTable } from "@/server/games/plinko";
+import { PLINKO_TABLES } from "@shared/plinko.mjs";
 import { minesMultiplier, TILES } from "@/server/games/mines";
 import { PAYTABLE as VIDEO_POKER } from "@shared/video-poker.mjs";
 
@@ -19,7 +18,6 @@ const claimed = Object.fromEntries(GAMES.map((g) => [g.key, g.maxWin]));
 
 const actual: Record<string, number> = {};
 
-actual.scratch = Math.max(...SCRATCH.flatMap((s) => [...s.pays]));
 
 /**
  * Slots: the paytable's biggest number is NOT the biggest win.
@@ -41,7 +39,7 @@ const bestFiveOfAKind = Math.max(
 actual.slots = (bestFiveOfAKind / LINES) * FREE_SPIN_MULTIPLIER;
 actual.plinko = Math.max(
   ...(["low", "medium", "high"] as const).flatMap((risk) =>
-    Array.from({ length: 9 }, (_, i) => Math.max(...plinkoTable(risk, i + 8))),
+    Array.from({ length: 9 }, (_, i) => Math.max(...PLINKO_TABLES[risk][i + 8])),
   ),
 );
 actual["video-poker"] = Math.max(...VIDEO_POKER.map((row) => row.pays));

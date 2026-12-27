@@ -210,19 +210,6 @@ export const GAMES: GameMeta[] = [
     stateful: true,
     sortOrder: 50,
   },
-  {
-    key: "scratch",
-    name: "Scratch Card",
-    tagline: "Nine panels. Match three and it pays.",
-    kind: "solo",
-    category: "instant",
-    gradient: ["#0891b2", "#4338ca"],
-    icon: "ticket",
-    edgeLabel: "5% edge",
-    maxWin: "300x",
-    stateful: false,
-    sortOrder: 51,
-  },
 
   /* ---------------------------------------------------------------- live -- */
   {

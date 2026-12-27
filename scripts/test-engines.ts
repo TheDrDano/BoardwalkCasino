@@ -186,7 +186,6 @@ const SIMS: Record<
   // first version of these two measured 45.7% and 525%, and a 0.85-1.00 band
   // would have caught the first and missed nothing about the second.
   slots: { input: {}, rounds: 200_000, min: 0.93, max: 0.97, edgeBp: 0 },
-  scratch: { input: {}, rounds: 200_000, min: 0.94, max: 0.99, edgeBp: 0 },
 };
 
 for (const [key, sim] of Object.entries(SIMS)) {

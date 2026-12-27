@@ -61,7 +61,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-sand/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-3 sm:px-5">
+        <div className="mx-auto flex h-14 max-w-[1800px] items-center gap-3 px-3 sm:px-5">
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Logo size={26} className="text-coral" />
             <span className="sign-text hidden text-lg font-black tracking-tight text-coral sm:inline">
@@ -219,7 +219,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       </nav>
 
       <footer className="border-t border-line/50 px-5 py-6">
-        <div className="mx-auto flex max-w-[1600px] flex-col gap-2 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex max-w-[1800px] flex-col gap-2 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
           <p>
             <strong className="text-ink-soft">Boardwalk Casino</strong>: play money only. No deposits,
             no withdrawals and no prizes. Tokens have no value.

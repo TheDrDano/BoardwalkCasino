@@ -14,7 +14,6 @@
 import { createRng } from "@/server/games/types";
 import { getInstantEngine } from "@/server/games/registry";
 import { newServerSeed } from "@shared/fair.mjs";
-import { PANELS, SYMBOLS as SCRATCH_SYMBOLS } from "@/server/games/scratch";
 import { SYMBOLS as SLOT_SYMBOLS } from "@/server/games/slots";
 
 const ROUNDS = 300_000;
@@ -70,17 +69,6 @@ function simulate(key: string, input: unknown, edgeBp = 0) {
 console.log("=".repeat(72));
 console.log(`Calibration over ${ROUNDS.toLocaleString()} rounds per game`);
 console.log("=".repeat(72));
-
-console.log(`\nscratch: ${PANELS} panels drawn from ${SCRATCH_SYMBOLS.length} symbols`);
-console.log("  expected count of each symbol across the card:");
-for (const s of SCRATCH_SYMBOLS) {
-  console.log(
-    `    ${s.key.padEnd(8)} weight ${String(s.weight).padStart(3)}/1000` +
-      `  -> ${(PANELS * (s.weight / 1000)).toFixed(2)} expected on a ${PANELS}-panel card` +
-      `  pays@3 ${s.pays[3]}x`,
-  );
-}
-simulate("scratch", {});
 
 console.log(`\nslots: ${SLOT_SYMBOLS.length} symbols`);
 simulate("slots", {});
