@@ -8,6 +8,8 @@ The pages are on Cloudflare. Everything that matters runs at home: the rules, th
 
 ![The lobby](docs/lobby.png)
 
+**Install it:** [follow the five steps](#set-it-up). The button for the Cloudflare part is in [step 4](#4-put-the-site-on-cloudflare).
+
 ## Contents
 
 - [How it fits together](#how-it-fits-together)
@@ -76,7 +78,6 @@ You need:
 
 - **OSapi 0.10.0 or newer,** both the part at Cloudflare and OSapi Home. Older versions don't let the live games through.
 - **A Linux machine at home** with [Docker](https://docs.docker.com/engine/install/), such as a VM. In these steps it's `192.168.1.50`.
-- **[Node.js](https://nodejs.org) 22.19 or newer** on the computer you deploy the site from.
 - **A [Resend](https://resend.com) account.** It sends new players their sign-up code.
 
 Players use `casino.otmstudio.us`, and the panel is at `casino.otmstudio.us/manage`.
@@ -140,26 +141,48 @@ Without this, `/manage` stays closed. The site checks the login itself, so there
 
 If `casino.otmstudio.us` already goes somewhere else, such as to an older version, remove it from the tunnel and delete its DNS record first.
 
-On your computer, in a copy of this repository:
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://dash.cloudflare.com/?to=/:account/workers-and-pages/create)
+
+The button opens Cloudflare, where you connect this repository. It stays private, and nothing is copied.
+
+1. Select **GitHub**. If this repository isn't in the list, allow Cloudflare to use it on GitHub first. Then pick **BoardwalkCasino**.
+2. Fill in these settings, and leave the rest as it is:
+
+   | Setting | What to enter |
+   | --- | --- |
+   | Name | `boardwalk-casino` |
+   | Build command | `npm run build:web` |
+   | Deploy command | `npx wrangler deploy` |
+   | Root directory | Leave it empty, or `/` |
+
+3. Turn off builds for other branches, and select **Save and Deploy**. This also makes the address and its certificate.
+4. Open the Worker and go to **Settings**, then **Variables and Secrets**. Add these three with the type **Secret**, and deploy:
+
+   | Name | What to paste |
+   | --- | --- |
+   | `OSAPI_KEY` | The key from step 2 |
+   | `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
+   | `MANAGE_AUD` | The AUD tag from step 3 |
+
+From now on, every change on `main` goes to the site by itself. Until the secrets are in, the site says the casino is closed.
+
+To use another address, change it in `wrangler.jsonc` and in `CASINO_APP_URL`. If your OSapi isn't at `api.cdworks.us`, change `GATEWAY_URL` in the first one too.
+
+<details>
+<summary>Deploy from your computer instead</summary>
+
+You need [Node.js](https://nodejs.org) 22.19 or newer. In a copy of this repository:
 
 ```sh
 npm ci
 npx wrangler login
 npm run deploy:web
-npx wrangler secret put OSAPI_KEY -c web/wrangler.jsonc
-npx wrangler secret put MANAGE_TEAM -c web/wrangler.jsonc
-npx wrangler secret put MANAGE_AUD -c web/wrangler.jsonc
+npx wrangler secret put OSAPI_KEY
+npx wrangler secret put MANAGE_TEAM
+npx wrangler secret put MANAGE_AUD
 ```
 
-The last three each ask for a value, and store it at Cloudflare:
-
-| Name | What to paste |
-| --- | --- |
-| `OSAPI_KEY` | The key from step 2 |
-| `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
-| `MANAGE_AUD` | The AUD tag from step 3 |
-
-The deploy also makes the address and its certificate. To use another address, change it in `web/wrangler.jsonc` and in `CASINO_APP_URL`. If your OSapi isn't at `api.cdworks.us`, change `GATEWAY_URL` in the first one too.
+</details>
 
 Then open the panel and sign in with your casino account. The site and the panel share one sign-in, so if you're signed in on one, you are on the other.
 
@@ -214,7 +237,7 @@ The panel's overview says whether every balance adds up. After that, delete `cas
 | To do this | Run this |
 | --- | --- |
 | Update the home server | `git pull && docker compose up -d --build` |
-| Update the site | `git pull && npm ci && npm run deploy:web` |
+| Update the site | Nothing. Cloudflare does it when `main` changes. |
 | See what's running | `docker compose ps` |
 | Read the log | `docker compose logs -f casino-www casino-realtime` |
 | Stop it | `docker compose stop` |
