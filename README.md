@@ -134,15 +134,7 @@ If `casino.otmstudio.us` already goes somewhere else, such as to an older versio
 The button opens Cloudflare, where you connect this repository. It stays private, and nothing is copied.
 
 1. Select **GitHub**. If this repository isn't in the list, allow Cloudflare to use it on GitHub first. Then pick **BoardwalkCasino**.
-2. Fill in these settings, and leave the rest as it is:
-
-   | Setting | What to enter |
-   | --- | --- |
-   | Name | `boardwalk-casino` |
-   | Build command | `npm run build:web` |
-   | Deploy command | `npx wrangler deploy` |
-   | Root directory | Leave it empty, or `/` |
-
+2. Enter `boardwalk-casino` as the name, exactly like that. Leave the rest as it is.
 3. Turn off builds for other branches, and select **Save and Deploy**. This also makes the address and its certificate.
 4. Open the Worker and go to **Settings**, then **Variables and Secrets**. Add `OSAPI_KEY` with the type **Secret**, paste the key from step 2, and deploy.
 
