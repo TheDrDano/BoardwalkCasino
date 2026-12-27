@@ -226,7 +226,19 @@ const heartbeat = setInterval(() => {
 /* Message routing                                                             */
 /* -------------------------------------------------------------------------- */
 
+/** Messages that depend on the player's level, bans or mute, which can have changed. */
+const NEEDS_FRESH_USER = new Set([
+  "chat",
+  "crash:bet",
+  "roulette:bet",
+  "holdem:sit",
+  "holdem:create",
+  "bj:sit",
+]);
+
 async function handle(clientId, user, message) {
+  if (NEEDS_FRESH_USER.has(message.t) && !(await hub.refreshUser(user))) return;
+
   switch (message.t) {
     /* --------------------------------------------------------------- rooms */
     case "sub": {
@@ -315,17 +327,13 @@ async function handle(clientId, user, message) {
       const table = holdem.getTable(String(message.tableId));
       if (table) {
         await table.sit(clientId, user, Number(message.seat), message.buyIn);
-        hub.broadcast("lobby", { t: "holdem:tables", tables: holdem.listTables() });
       }
       return;
     }
 
     case "holdem:stand": {
       const table = holdem.getTable(String(message.tableId));
-      if (table) {
-        await table.stand(user.id);
-        hub.broadcast("lobby", { t: "holdem:tables", tables: holdem.listTables() });
-      }
+      if (table) await table.stand(user.id);
       return;
     }
 
@@ -371,7 +379,7 @@ async function handle(clientId, user, message) {
 
     case "bj:stand": {
       const table = bj.getTable(String(message.tableId));
-      if (table) table.stand(user.id);
+      if (table) await table.leave(user.id);
       return;
     }
 
@@ -389,7 +397,7 @@ async function handle(clientId, user, message) {
 
     case "bj:action": {
       const table = bj.getTable(String(message.tableId));
-      if (table) await table.act(clientId, { userId: user.id }, message);
+      if (table) await table.act(clientId, user, message);
       return;
     }
 
@@ -420,6 +428,11 @@ async function main() {
   // need to walk a channel's subscribers rather than broadcast to it.
   holdem.wire({ subscribersOf: hub.subscribersOf, getClient: hub.getClient });
   bj.wire({ subscribersOf: hub.subscribersOf, getClient: hub.getClient });
+
+  hub.whenGone((userId) => {
+    holdem.leaveAll(userId);
+    bj.leaveAll(userId);
+  });
 
   await hub.primeFeed();
 

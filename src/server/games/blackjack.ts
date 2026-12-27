@@ -97,11 +97,15 @@ const isAce = (card: number) => rankOf(card) === 12;
  * loss returns zero — the same convention as roulette and sic bo.
  */
 function settle(state: BlackjackState): { totalStake: number; totalReturn: number; detail: Record<string, unknown> } {
-  // The dealer only draws if at least one hand can still be beaten. Drawing
-  // against a table that has entirely busted or surrendered is a cosmetic
-  // difference in most games, but it burns cards from a shoe the player can
-  // verify, so it stays faithful: no live hands, no dealer cards.
-  const live = state.hands.some((hand) => !hand.surrendered && !handValue(hand.cards).busted);
+  // The dealer only draws if a hand is still waiting on the dealer's total. Busted and
+  // surrendered hands aren't, and neither is a natural: only a dealer blackjack affects it, and
+  // that is already on the table.
+  const live = state.hands.some(
+    (hand) =>
+      !hand.surrendered &&
+      !handValue(hand.cards).busted &&
+      !(state.hands.length === 1 && handValue(hand.cards).blackjack),
+  );
 
   if (live) {
     while (handValue(state.dealer).total < 17) {
@@ -121,20 +125,17 @@ function settle(state: BlackjackState): { totalStake: number; totalReturn: numbe
     totalReturn += state.insurance * 3;
   }
 
-  const hands = state.hands.map((hand) => {
-    totalStake += hand.stake;
-
+  const settleHand = (hand: Hand): { outcome: string; returned: number } => {
     const value = handValue(hand.cards);
 
     if (hand.surrendered) {
       // Late surrender returns half the stake.
       const back = Math.floor(hand.stake / 2);
-      totalReturn += back;
-      return { cards: hand.cards, total: value.total, outcome: "surrender", returned: back };
+      return { outcome: "surrender", returned: back };
     }
 
     if (value.busted) {
-      return { cards: hand.cards, total: value.total, outcome: "bust", returned: 0 };
+      return { outcome: "bust", returned: 0 };
     }
 
     // A natural only counts on the original two cards, never on a split hand
@@ -142,30 +143,34 @@ function settle(state: BlackjackState): { totalStake: number; totalReturn: numbe
     const natural = value.blackjack && state.hands.length === 1;
 
     if (natural && !dealerBlackjack) {
-      const back = Math.floor(hand.stake * 2.5);
-      totalReturn += back;
-      return { cards: hand.cards, total: 21, outcome: "blackjack", returned: back };
+      return { outcome: "blackjack", returned: Math.floor(hand.stake * 2.5) };
     }
 
     if (dealerBlackjack) {
-      if (natural) {
-        totalReturn += hand.stake;
-        return { cards: hand.cards, total: value.total, outcome: "push", returned: hand.stake };
-      }
-      return { cards: hand.cards, total: value.total, outcome: "lose", returned: 0 };
+      return natural
+        ? { outcome: "push", returned: hand.stake }
+        : { outcome: "lose", returned: 0 };
     }
 
     if (dealerValue.busted || value.total > dealerValue.total) {
-      totalReturn += hand.stake * 2;
-      return { cards: hand.cards, total: value.total, outcome: "win", returned: hand.stake * 2 };
+      return { outcome: "win", returned: hand.stake * 2 };
     }
 
-    if (value.total === dealerValue.total) {
-      totalReturn += hand.stake;
-      return { cards: hand.cards, total: value.total, outcome: "push", returned: hand.stake };
-    }
+    if (value.total === dealerValue.total) return { outcome: "push", returned: hand.stake };
+    return { outcome: "lose", returned: 0 };
+  };
 
-    return { cards: hand.cards, total: value.total, outcome: "lose", returned: 0 };
+  const hands = state.hands.map((hand) => {
+    const result = settleHand(hand);
+    totalStake += hand.stake;
+    totalReturn += result.returned;
+    return {
+      cards: hand.cards,
+      total: handValue(hand.cards).total,
+      stake: hand.stake,
+      doubled: hand.doubled,
+      ...result,
+    };
   });
 
   return {
@@ -416,7 +421,8 @@ export const blackjackEngine: StatefulEngine<BlackjackStart, BlackjackAction> = 
             total: value.total,
             soft: value.soft,
             busted: value.busted,
-            blackjack: value.blackjack,
+            // Two cards making 21 after a split is a 21, not a blackjack.
+            blackjack: value.blackjack && state.hands.length === 1,
             stake: hand.stake,
             doubled: hand.doubled,
             stood: hand.stood,

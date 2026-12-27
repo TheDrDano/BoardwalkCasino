@@ -46,3 +46,20 @@ export async function pingDb() {
   await sql`select 1`;
   return Date.now() - started;
 }
+
+/**
+ * `sql.begin`, tried again when Postgres breaks a deadlock.
+ *
+ * For writes that must not be lost because the state in memory has already moved on, such as
+ * paying a stack back to a player who has left the table.
+ */
+export async function persist(work) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await sql.begin(work);
+    } catch (error) {
+      const again = error.code === "40P01" || error.code === "40001";
+      if (!again || attempt >= 5) throw error;
+    }
+  }
+}

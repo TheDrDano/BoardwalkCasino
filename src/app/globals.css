@@ -340,3 +340,11 @@ body {
     background-image: none;
   }
 }
+
+/* Bets on the lines between roulette numbers need a pointer finer than a fingertip. A chip
+   that is already there stays visible. */
+@media (pointer: coarse) {
+  .roulette-line {
+    pointer-events: none;
+  }
+}

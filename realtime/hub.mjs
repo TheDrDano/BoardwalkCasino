@@ -16,6 +16,19 @@ const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME ?? "casino_session";
 /** clientId -> { ws, user, channels:Set<string> } */
 const clients = new Map();
 
+/** How long someone can be disconnected before they lose their seats. */
+const GONE_MS = 60_000;
+/** userId -> timer, for players with no connection left. */
+const goneTimers = new Map();
+let onGone = () => {};
+
+/** `callback(userId)` runs once a player has been gone for a minute. */
+export function whenGone(callback) {
+  onGone = callback;
+}
+
+const isConnected = (userId) => [...clients.values()].some((client) => client.user.id === userId);
+
 /** channel -> Set<clientId> */
 const channels = new Map();
 
@@ -90,6 +103,30 @@ export async function authenticate(request) {
   };
 }
 
+/**
+ * Re-reads what decides what a connected player may do.
+ *
+ * `authenticate` runs once per connection and a tab can stay open for hours. Someone who
+ * reached level 5 on the solo games was still told that the tables unlock at level 5, until
+ * they reloaded the page.
+ */
+export async function refreshUser(user) {
+  const [row] = await sql`
+    select display_name, banned, muted_until, total_wagered, level_override, table_banned,
+           table_ban_reason
+      from users where id = ${user.id}
+  `;
+  if (!row || row.banned) return false;
+
+  user.displayName = row.display_name;
+  user.mutedUntil = row.muted_until;
+  user.totalWagered = Number(row.total_wagered);
+  user.levelOverride = row.level_override;
+  user.tableBanned = row.table_banned;
+  user.tableBanReason = row.table_ban_reason;
+  return true;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Registry                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -97,6 +134,8 @@ export async function authenticate(request) {
 export function addClient(ws, user) {
   const id = nextClientId++;
   clients.set(id, { ws, user, channels: new Set() });
+  clearTimeout(goneTimers.get(user.id));
+  goneTimers.delete(user.id);
   return id;
 }
 
@@ -108,6 +147,17 @@ export function removeClient(id) {
     if (channels.get(channel)?.size === 0) channels.delete(channel);
   }
   clients.delete(id);
+
+  const userId = client.user.id;
+  if (isConnected(userId)) return;
+  clearTimeout(goneTimers.get(userId));
+  goneTimers.set(
+    userId,
+    setTimeout(() => {
+      goneTimers.delete(userId);
+      if (!isConnected(userId)) onGone(userId);
+    }, GONE_MS),
+  );
 }
 
 export function getClient(id) {

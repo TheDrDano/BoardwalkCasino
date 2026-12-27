@@ -96,6 +96,10 @@ export function hiLoOdds(state: HiLoState): {
   };
 }
 
+const hasGuessed = (state: HiLoState) => state.history.some((entry) => entry.direction !== "skip");
+/** The last card can't be skipped: a round with no cards left could never be finished. */
+const canSkip = (state: HiLoState) => state.next < state.deck.length - 1;
+
 export const hiloEngine: StatefulEngine<HiLoStart, HiLoAction> = {
   key: "hilo",
   stateful: true,
@@ -126,7 +130,9 @@ export const hiloEngine: StatefulEngine<HiLoStart, HiLoAction> = {
     if (state.done) throw new Error("round already settled");
 
     if (action.action === "cashout") {
-      if (state.history.length === 0) throw new Error("nothing to cash out");
+      // Skips don't count. Skipping once and cashing out at 1.00x would add the full stake to
+      // your turnover for no risk, and turnover is what levels and draw tickets come from.
+      if (!hasGuessed(state)) throw new Error("Make a guess before you cash out.");
 
       const multiplier = Math.floor(state.multiplier * 100) / 100;
       return {
@@ -148,7 +154,7 @@ export const hiloEngine: StatefulEngine<HiLoStart, HiLoAction> = {
       // Skipping burns a card without staking anything on it. It is free, and
       // it has to be: charging for it would make "I don't like this card" a bet
       // the player never agreed to.
-      if (state.next >= state.deck.length) throw new Error("deck exhausted");
+      if (!canSkip(state)) throw new Error("That is the last card. Make a guess on it.");
 
       const drawn = state.deck[state.next];
       state.history.push({ card: drawn, direction: "skip", won: true, multiplier: state.multiplier });
@@ -232,7 +238,7 @@ export const hiloEngine: StatefulEngine<HiLoStart, HiLoAction> = {
 
     return {
       done: state.done,
-      cashout: state.history.length > 0 && !state.done ? Math.floor(state.multiplier * 100) / 100 : undefined,
+      cashout: hasGuessed(state) && !state.done ? Math.floor(state.multiplier * 100) / 100 : undefined,
       state: {
         current: state.current,
         multiplier: Math.floor(state.multiplier * 100) / 100,
@@ -241,6 +247,7 @@ export const hiloEngine: StatefulEngine<HiLoStart, HiLoAction> = {
         // The odds are public — the whole point is that the player can count.
         // What stays hidden is `deck`, which is the ORDER of what remains.
         odds,
+        canSkip: canSkip(state),
       },
     };
   },

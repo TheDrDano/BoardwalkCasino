@@ -1,9 +1,9 @@
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { seedPairs, transactions, users, type User } from "@/db/schema";
+import { activeRounds, seedPairs, transactions, users, type User } from "@/db/schema";
 import { DAILY_BONUS, DAILY_BONUS_CEILING } from "@shared/chips.mjs";
 import { hashServerSeed, newClientSeed, newServerSeed } from "@shared/fair.mjs";
 
@@ -34,6 +34,14 @@ export class InsufficientFunds extends Error {
   constructor() {
     super("insufficient balance");
     this.name = "InsufficientFunds";
+  }
+}
+
+/** The seeds can't be used or revealed right now. `game` is the unfinished round, if any. */
+export class SeedsInUse extends Error {
+  constructor(readonly game: string | null) {
+    super("seeds in use");
+    this.name = "SeedsInUse";
   }
 }
 
@@ -238,10 +246,23 @@ export async function activeSeedPair(userId: string) {
  */
 export async function rotateSeedPair(userId: string, clientSeed?: string) {
   return db.transaction(async (tx) => {
-    await tx
+    const retired = await tx
       .update(seedPairs)
       .set({ active: false, revealedAt: new Date() })
-      .where(sql`${seedPairs.userId} = ${userId} and ${seedPairs.active}`);
+      .where(sql`${seedPairs.userId} = ${userId} and ${seedPairs.active}`)
+      .returning({ id: seedPairs.id });
+
+    // The old seed decides every card still to come in an unfinished round. Revealing it now
+    // would show the player the rest of the deck. Checked after the update on purpose: that
+    // holds the row `reserveNonce` needs, so a round can't start in between.
+    for (const pair of retired) {
+      const [open] = await tx
+        .select({ game: activeRounds.game })
+        .from(activeRounds)
+        .where(eq(activeRounds.seedPairId, pair.id))
+        .limit(1);
+      if (open) throw new SeedsInUse(open.game);
+    }
 
     const serverSeed = newServerSeed();
     const [created] = await tx
@@ -271,8 +292,10 @@ export async function reserveNonce(tx: Tx, seedPairId: string): Promise<number> 
   const [row] = await tx
     .update(seedPairs)
     .set({ nonce: sql`${seedPairs.nonce} + 1` })
-    .where(eq(seedPairs.id, seedPairId))
+    // Only while it's active. A pair that was rotated a moment ago is public knowledge.
+    .where(and(eq(seedPairs.id, seedPairId), eq(seedPairs.active, true)))
     .returning({ nonce: seedPairs.nonce });
 
+  if (!row) throw new SeedsInUse(null);
   return row.nonce;
 }

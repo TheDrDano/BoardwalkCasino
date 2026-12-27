@@ -8,8 +8,10 @@ import { BOARDS } from "@/components/play/boards";
 import { Lever } from "@/components/play/lever";
 import { useRealtime } from "@/components/realtime-provider";
 import { Badge, Button, Chips, Multiplier, Panel, StakeInput } from "@/components/ui";
+import { api, messageOf } from "@/lib/api";
 import type { GameMeta } from "@/lib/games";
-import { CREDITS_PER_CHIP, parseChips } from "@shared/chips.mjs";
+import { parseChips } from "@shared/chips.mjs";
+import { totalStaked, type RouletteBet } from "@shared/roulette.mjs";
 import { cn } from "@/lib/utils";
 
 /**
@@ -27,23 +29,49 @@ import { cn } from "@/lib/utils";
  * lets a double-click place two bets.
  */
 
+export const ROULETTE_SPIN_MS = 4_500;
+/** Time between cards when a hand is dealt or the dealer plays out. */
+export const CARD_MS = 420;
+
 /**
- * Per-game reveal time in milliseconds.
+ * How long the board needs to show a result, in milliseconds.
  *
- * Games with something to watch get a window; instant games (dice, limbo) get
- * none, because their whole appeal is the tight loop and an artificial pause
- * would be padding.
+ * Until then the balance, the banner and the winning number stay hidden, so the page never
+ * gives away what the ball or the next card is about to show. Dice and limbo have nothing to
+ * watch and settle at once.
+ *
+ * This is for feel only. The token bucket in src/server/play.ts is the real rate limit.
  */
-const SETTLE_MS: Record<string, number> = {
-  slots: 1_400,
-  plinko: 1_100,
-  wheel: 1_200,
-  roulette: 1_200,
-  scratch: 900,
-  sicbo: 800,
-  keno: 700,
-  "ride-the-bus": 600,
-  baccarat: 800,
+function revealMs(game: string, detail: Record<string, unknown>): number {
+  const cards = (key: string) => (detail[key] as number[] | undefined)?.length ?? 0;
+  switch (game) {
+    case "roulette":
+      return ROULETTE_SPIN_MS + 150;
+    // The hole card turns over, then any cards the dealer draws.
+    case "blackjack":
+      return CARD_MS * cards("dealer");
+    case "baccarat":
+      return CARD_MS * (cards("player") + cards("banker") + 1);
+    case "slots":
+      return 1_400;
+    case "plinko":
+      return 1_100;
+    case "scratch":
+      return 900;
+    case "video-poker":
+    case "hilo":
+    case "ride-the-bus":
+      return 450;
+    default:
+      return 0;
+  }
+}
+
+/** Games played by putting chips on a layout: the bet is what's on it, not the stake box. */
+const LAYOUT_TOTAL: Partial<Record<string, (input: Record<string, unknown>) => number>> = {
+  roulette: (input) => totalStaked((input.bets as RouletteBet[]) ?? []),
+  baccarat: (input) =>
+    Object.values((input.bets as Record<string, number>) ?? {}).reduce((sum, n) => sum + n, 0),
 };
 
 export type Fairness = { serverSeedHash: string; clientSeed: string; nonce: number };
@@ -69,6 +97,8 @@ export type RoundView = {
 export type BoardProps = {
   /** The last settled result, or null before the first bet. */
   result: Settled | null;
+  /** True while the board is still showing `result`. Don't give the outcome away yet. */
+  revealing: boolean;
   /** The in-progress round, for stateful games. */
   round: RoundView | null;
   /** Game-specific bet options, owned by the board. */
@@ -77,7 +107,9 @@ export type BoardProps = {
   busy: boolean;
   /** Sends an action to an open round (stateful games only). */
   act: (action: Record<string, unknown>) => void;
+  /** What's in the stake box. For roulette and baccarat that's the size of one chip. */
   stake: number;
+  balance: number;
 };
 
 type Config = { minBet: number; maxBet: number; houseEdgeBp: number; enabled: boolean };
@@ -105,15 +137,9 @@ export function SoloGame({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<number[]>([]);
-  /**
-   * How long the board is allowed to animate before the controls re-arm.
-   *
-   * This is what stops "bet, bet, bet" outrunning the reveal: without it a fast
-   * player never sees the reels stop or the ball land, and the game becomes a
-   * number that changes. It is a FEEL gate, not a security one — the token
-   * bucket in src/server/play.ts is what a script hits.
-   */
-  const [animating, setAnimating] = useState(false);
+  const [revealing, setRevealing] = useState(false);
+  /** Finishes a reveal early. Set while one is running. */
+  const finishReveal = useRef<(() => void) | null>(null);
 
   const Board = BOARDS[game.key];
 
@@ -122,7 +148,11 @@ export function SoloGame({
   // value.
   const inFlight = useRef(false);
 
-  const stake = parseChips(stakeText) ?? 0;
+  const layoutTotal = LAYOUT_TOTAL[game.key];
+  /** What's in the box. */
+  const unit = parseChips(stakeText) ?? 0;
+  /** What the next bet costs. */
+  const stake = layoutTotal ? layoutTotal(input) : unit;
   const canAfford = stake > 0 && stake <= balance;
   const withinLimits = stake >= config.minBet && stake <= config.maxBet;
 
@@ -134,22 +164,9 @@ export function SoloGame({
       setError(null);
 
       try {
-        const response = await fetch(url, {
-          method,
-          headers: { "Content-Type": "application/json" },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          setError(data.error ?? "Something went wrong.");
-          return null;
-        }
-
-        return data;
-      } catch {
-        setError("Lost connection. Try again.");
+        return await api<any>(url, { method, body });
+      } catch (problem) {
+        setError(messageOf(problem));
         return null;
       } finally {
         inFlight.current = false;
@@ -161,21 +178,39 @@ export function SoloGame({
 
   const applySettled = useCallback(
     (data: Settled) => {
-      const showFor = SETTLE_MS[game.key] ?? 0;
-      if (showFor > 0) {
-        setAnimating(true);
-        setTimeout(() => setAnimating(false), showFor);
-      }
       setResult(data);
       setRound(null);
       setFairness(data.fairness);
-      setBalance(data.balance);
-      // Keeps the header's level bar moving as you play, without a reload.
-      if (typeof data.totalWagered === "number") setWagered(data.totalWagered);
-      setHistory((current) => [data.multiplier, ...current].slice(0, 20));
+
+      const finish = () => {
+        finishReveal.current = null;
+        setRevealing(false);
+        setBalance(data.balance);
+        // Keeps the header's level bar moving as you play, without a reload.
+        if (typeof data.totalWagered === "number") setWagered(data.totalWagered);
+        setHistory((current) => [data.multiplier, ...current].slice(0, 20));
+      };
+
+      const wait = revealMs(game.key, data.detail);
+      if (wait === 0) {
+        finish();
+        return;
+      }
+
+      // The bet has been paid, but the winnings only show up with the result.
+      setBalance(data.balance - data.payout);
+      setRevealing(true);
+      const timer = setTimeout(finish, wait);
+      finishReveal.current = () => {
+        clearTimeout(timer);
+        finish();
+      };
     },
     [setBalance, setWagered, game.key],
   );
+
+  // Leaving in the middle of a spin still has to update the balance in the header.
+  useEffect(() => () => finishReveal.current?.(), []);
 
   const placeBet = useCallback(async () => {
     if (!signedIn || !canAfford || !withinLimits) return;
@@ -224,14 +259,22 @@ export function SoloGame({
         return;
       }
       event.preventDefault();
-      if (!busy && !animating && !round) void placeBet();
+      if (!busy && !revealing && !round) void placeBet();
     };
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, animating, round, placeBet]);
+  }, [busy, revealing, round, placeBet]);
 
-  const betLabel = round ? "Round in progress" : game.stateful ? "Deal" : "Bet";
+  const betLabel = round
+    ? "Round in progress"
+    : layoutTotal && stake === 0
+      ? "Place a chip first"
+      : game.key === "roulette"
+        ? "Spin"
+        : game.stateful || game.key === "baccarat"
+          ? "Deal"
+          : "Bet";
 
   return (
     <div className="mx-auto max-w-[1400px] px-3 py-5 sm:px-5">
@@ -254,7 +297,8 @@ export function SoloGame({
             balance={balance}
             min={config.minBet}
             max={config.maxBet}
-            disabled={busy || animating || Boolean(round)}
+            disabled={busy || revealing || Boolean(round)}
+            label={layoutTotal ? "Chip size" : undefined}
           />
 
           {signedIn && game.key === "slots" ? (
@@ -263,7 +307,7 @@ export function SoloGame({
                 label="Pull to spin"
                 onPull={placeBet}
                 disabled={
-                  busy || animating || !canAfford || !withinLimits || !config.enabled
+                  busy || revealing || !canAfford || !withinLimits || !config.enabled
                 }
               />
             </div>
@@ -273,10 +317,11 @@ export function SoloGame({
               className="w-full py-3.5 text-base"
               onClick={placeBet}
               disabled={
-                busy || animating || Boolean(round) || !canAfford || !withinLimits || !config.enabled
+                busy || revealing || Boolean(round) || !canAfford || !withinLimits || !config.enabled
               }
             >
-              {busy ? "…" : betLabel}
+              {betLabel}
+              {layoutTotal && stake > 0 ? <Chips credits={stake} /> : null}
             </Button>
           ) : (
             <Link href="/register" className="block">
@@ -284,9 +329,12 @@ export function SoloGame({
             </Link>
           )}
 
-          {stake > 0 && !withinLimits ? (
+          {signedIn && stake > balance ? (
+            <p className="text-xs font-bold text-berry">That&apos;s more than your balance.</p>
+          ) : stake > 0 && !withinLimits ? (
             <p className="text-xs font-bold text-berry">
-              Limits: <Chips credits={config.minBet} /> – <Chips credits={config.maxBet} />
+              {layoutTotal ? "Table limits" : "Limits"}: <Chips credits={config.minBet} /> –{" "}
+              <Chips credits={config.maxBet} />
             </p>
           ) : null}
 
@@ -296,8 +344,9 @@ export function SoloGame({
             </p>
           ) : null}
 
-          {result ? (
+          {result && !revealing ? (
             <div
+              key={result.betId}
               className={cn(
                 "animate-pop rounded-xl border p-3 text-center",
                 result.profit > 0
@@ -345,12 +394,14 @@ export function SoloGame({
           {Board ? (
             <Board
               result={result}
+              revealing={revealing}
               round={round}
               input={input}
               setInput={setInput}
-              busy={busy || animating}
+              busy={busy || revealing}
               act={act}
-              stake={stake || Number(stakeText) * CREDITS_PER_CHIP || 0}
+              stake={unit}
+              balance={balance}
             />
           ) : (
             <p className="text-sm text-ink-faint">This game has no board yet.</p>

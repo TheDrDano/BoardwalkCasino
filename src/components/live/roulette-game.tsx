@@ -1,35 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { useRef, useState } from "react";
 
 import { Icon } from "@/components/icons";
-import { useEffect, useState } from "react";
-
-import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
-import { RouletteWheel } from "@/components/play/roulette-wheel";
-import { Avatar, Badge, Button, Chips, Panel, StakeInput } from "@/components/ui";
+import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
 import { TableChat } from "@/components/live/table-chat";
-import { parseChips } from "@shared/chips.mjs";
+import { RouletteFelt, type Spot } from "@/components/play/roulette-felt";
+import { RouletteWheel, type Spin } from "@/components/play/roulette-wheel";
+import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
+import { Avatar, Badge, Button, Chips, Panel, StakeInput } from "@/components/ui";
+import { addChip, liftChip } from "@/lib/layout-bets";
 import { cn } from "@/lib/utils";
+import { parseChips } from "@shared/chips.mjs";
+import { settleSpin, totalStaked, type RouletteBet } from "@shared/roulette.mjs";
 
 /**
- * Live Roulette — one wheel, everyone's chips on the same felt.
+ * Live Roulette: one wheel, everyone's chips on the same felt.
  *
- * The wheel animation is driven by the server's `durationMs` and the pocket it
- * has ALREADY decided, sent when the spin starts. Every client therefore lands
- * on the same number at the same moment; a locally-timed spin would have people
- * seeing the result at visibly different times, which around a shared table
- * reads as the site lying to somebody.
+ * The server decides the number and sends it when the ball is released, with how long the spin
+ * takes, so every screen shows the same ball landing at the same moment.
  */
 
-const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+const BETTING_SECONDS = 20;
 
-const WHEEL_ORDER = [
-  0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14,
-  31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
-];
-
-type Placed = { type: string; numbers: number[]; index?: number; amount: number };
 type Player = {
   userId: string;
   username: string;
@@ -38,6 +32,7 @@ type Player = {
   total: number;
   betCount: number;
 };
+type Past = { roundId: string; pocket: number; color: "green" | "red" | "black" };
 
 export function LiveRouletteGame({
   signedIn,
@@ -48,120 +43,96 @@ export function LiveRouletteGame({
   minBet: number;
   maxBet: number;
 }) {
-  const { send, balance, me, status } = useRealtime();
+  const { send, balance, me } = useRealtime();
+  const unlocked = useUnlocked("liveRounds");
 
-  const [phase, setPhase] = useState<"betting" | "spinning" | "result">("betting");
-  const [endsIn, setEndsIn] = useState(0);
-  const [pocket, setPocket] = useState<number | null>(null);
+  const [phase, setPhase] = useState<"loading" | "betting" | "spinning" | "result">("loading");
+  const [clock, setClock] = useState<{ endsIn: number; stamp: string }>({ endsIn: 0, stamp: "" });
+  const [spin, setSpin] = useState<Spin | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
-  const [history, setHistory] = useState<Array<{ roundId: string; pocket: number; color: string }>>([]);
-  const [confirmed, setConfirmed] = useState<Placed[]>([]);
-  const [pending, setPending] = useState<Placed[]>([]);
+  const [history, setHistory] = useState<Past[]>([]);
+  /** Paid for, and riding on this spin. */
+  const [confirmed, setConfirmed] = useState<RouletteBet[]>([]);
+  /** On the layout, but not paid for yet. */
+  const [pending, setPending] = useState<RouletteBet[]>([]);
+  const [last, setLast] = useState<RouletteBet[]>([]);
   const [stakeText, setStakeText] = useState("100");
-  const [error, setError] = useState<string | null>(null);
-  const [spinAngle, setSpinAngle] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const tell = (text: string) => {
+    setNotice(text);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 5_000);
+  };
 
   useChannel("roulette", (message: Message) => {
     switch (message.t) {
-      case "roulette:state":
-        setPhase(message.phase as typeof phase);
-        setEndsIn((message.endsIn as number) ?? 0);
+      case "roulette:state": {
+        const next = message.phase as "betting" | "spinning" | "result";
+        const roundId = String(message.roundId);
+        const endsIn = (message.endsIn as number) ?? 0;
+        setPhase(next);
+        setClock({ endsIn, stamp: `${roundId}:${next}` });
         setPlayers((message.players as Player[]) ?? []);
-        setHistory((message.history as typeof history) ?? []);
-        setConfirmed((message.myBets as Placed[]) ?? []);
-        setPocket((message.pocket as number) ?? null);
-        break;
-
-      case "roulette:spin": {
-        setPhase("spinning");
-        const index = message.wheelIndex as number;
-        // Several full turns plus the landing angle, so it reads as a spin
-        // rather than a jump.
-        setSpinAngle(360 * 6 + (index / WHEEL_ORDER.length) * 360);
+        setHistory((message.history as Past[]) ?? []);
+        if (next === "betting") {
+          // A new round. Your own chips only come along when you (re)connect.
+          setConfirmed((message.myBets as RouletteBet[]) ?? []);
+          setSending(false);
+        } else if (message.pocket != null) {
+          setConfirmed((message.myBets as RouletteBet[]) ?? []);
+          setSpin({
+            id: roundId,
+            pocket: message.pocket as number,
+            durationMs: next === "spinning" ? endsIn : 0,
+          });
+        }
         break;
       }
 
+      case "roulette:spin":
+        setPhase("spinning");
+        setSpin({
+          id: String(message.roundId),
+          pocket: message.pocket as number,
+          durationMs: message.durationMs as number,
+        });
+        // Chips that were never confirmed aren't in this spin. Keep them for the next one.
+        setSending(false);
+        break;
+
       case "roulette:result":
         setPhase("result");
-        setPocket(message.pocket as number);
-        setHistory((message.history as typeof history) ?? []);
-        setPending([]);
-        setConfirmed([]);
+        setHistory((message.history as Past[]) ?? []);
         break;
 
       case "roulette:accepted":
-        setConfirmed((message.bets as Placed[]) ?? []);
+        setConfirmed((message.bets as RouletteBet[]) ?? []);
+        setLast((message.bets as RouletteBet[]) ?? []);
         setPending([]);
+        setSending(false);
         break;
 
       case "roulette:players":
         setPlayers((message.players as Player[]) ?? []);
         break;
 
-      case "error":
-        setError(String(message.message));
-        setPending([]);
-        setTimeout(() => setError(null), 3_000);
+      case "roulette:refused":
+        tell(String(message.message));
+        setSending(false);
         break;
     }
   });
 
-  useEffect(() => {
-    if (phase !== "betting" || endsIn <= 0) return;
-    const timer = setInterval(() => setEndsIn((current) => Math.max(0, current - 100)), 100);
-    return () => clearInterval(timer);
-  }, [phase, endsIn > 0]);
-
-  const unit = parseChips(stakeText) ?? 100;
-
-  const keyOf = (bet: { type: string; numbers: number[]; index?: number }) =>
-    `${bet.type}:${bet.numbers.join(",")}:${bet.index ?? ""}`;
-
-  const add = (bet: Omit<Placed, "amount">) => {
-    if (phase !== "betting") return;
-    const next = [...pending];
-    const at = next.findIndex((b) => keyOf(b) === keyOf(bet));
-    if (at >= 0) next[at] = { ...next[at], amount: next[at].amount + unit };
-    else next.push({ ...bet, amount: unit });
-    setPending(next);
-  };
-
-  /**
-   * Lifts a pending chip.
-   *
-   * ONLY PENDING CHIPS CAN BE LIFTED. Confirmed ones have already been
-   * debited and are on the felt exactly as they would be at a real table —
-   * taking a bet back after it is down is not a thing, and letting the client
-   * ask for it would be a refund endpoint.
-   */
-  const remove = (bet: Omit<Placed, "amount">) => {
-    if (phase !== "betting") return;
-    const next = [...pending];
-    const at = next.findIndex((b) => keyOf(b) === keyOf(bet));
-    if (at < 0) return;
-    if (next[at].amount <= unit) next.splice(at, 1);
-    else next[at] = { ...next[at], amount: next[at].amount - unit };
-    setPending(next);
-  };
-
-  const undo = () => {
-    if (pending.length === 0) return;
-    const next = [...pending];
-    const last = next[next.length - 1];
-    if (last.amount <= unit) next.pop();
-    else next[next.length - 1] = { ...last, amount: last.amount - unit };
-    setPending(next);
-  };
-  const pendingTotal = pending.reduce((sum, bet) => sum + bet.amount, 0);
-  const confirmedTotal = confirmed.reduce((sum, bet) => sum + bet.amount, 0);
-
-  const stakedOn = (type: string, numbers: number[] = [], index?: number) => {
-    const key = keyOf({ type, numbers, index });
-    return (
-      (pending.find((b) => keyOf(b) === key)?.amount ?? 0) +
-      (confirmed.find((b) => keyOf(b) === key)?.amount ?? 0)
-    );
-  };
+  const seconds = useCountdown(phase === "betting" ? clock.endsIn : null, clock.stamp);
+  const unit = parseChips(stakeText) ?? 0;
+  const canBet = signedIn && unlocked && phase === "betting" && !sending;
+  const pendingTotal = totalStaked(pending);
+  const confirmedTotal = totalStaked(confirmed);
+  const pocket = phase === "result" ? (spin?.pocket ?? null) : null;
+  const outcome = pocket !== null && confirmedTotal > 0 ? settleSpin(confirmed, pocket) : null;
 
   return (
     <div className="mx-auto max-w-[1400px] px-3 py-5 sm:px-5">
@@ -175,100 +146,126 @@ export function LiveRouletteGame({
         <Badge tone="sea">2.7% edge</Badge>
       </div>
 
+      <JoinNotice feature="liveRounds" what="Live Roulette" />
+
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
+          <div className="space-y-2 text-center">
+            <p className="text-sm font-black text-ink">
+              {phase === "loading"
+                ? "Connecting…"
+                : phase === "betting"
+                  ? `Bets close in ${Math.ceil(seconds)}s`
+                  : phase === "spinning"
+                    ? "No more bets"
+                    : `Number ${spin?.pocket}`}
+            </p>
+            <TimeBar seconds={phase === "betting" ? seconds : 0} of={BETTING_SECONDS} />
+          </div>
+
           <StakeInput
             value={stakeText}
             onChange={setStakeText}
             balance={balance}
             min={minBet}
             max={maxBet}
-            disabled={phase !== "betting"}
+            disabled={!canBet}
+            label="Chip size"
           />
 
-          <div className="rounded-xl border border-line bg-sand/40 p-3 text-center">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-              {phase === "betting" ? "Betting closes in" : phase === "spinning" ? "Spinning" : "Result"}
-            </p>
-            <p className="tnum text-3xl font-black text-ink">
-              {phase === "betting"
-                ? `${(endsIn / 1000).toFixed(1)}s`
-                : phase === "result" && pocket !== null
-                  ? pocket
-                  : "—"}
-            </p>
+          <Button
+            variant="bet"
+            className="w-full py-3.5"
+            disabled={!canBet || pending.length === 0 || pendingTotal > balance}
+            onClick={() => {
+              setSending(true);
+              send({ t: "roulette:bet", bets: pending });
+            }}
+          >
+            {pending.length === 0 && confirmedTotal > 0 ? "You're in" : "Confirm bets"}
+            {pendingTotal > 0 ? <Chips credits={pendingTotal} /> : null}
+          </Button>
+
+          <div className="grid grid-cols-3 gap-2">
+            <Button
+              variant="ghost"
+              className="px-2 py-2 text-xs"
+              disabled={!canBet || pending.length === 0}
+              onClick={() => setPending(liftChip(pending, pending[pending.length - 1], unit))}
+            >
+              Undo
+            </Button>
+            <Button
+              variant="ghost"
+              className="px-2 py-2 text-xs"
+              disabled={!canBet || pending.length === 0}
+              onClick={() => setPending([])}
+            >
+              Clear
+            </Button>
+            <Button
+              variant="ghost"
+              className="px-2 py-2 text-xs"
+              disabled={!canBet || last.length === 0 || pending.length > 0 || confirmedTotal > 0}
+              onClick={() => setPending(last)}
+            >
+              Same again
+            </Button>
           </div>
 
-          {!signedIn ? (
-            <Link href="/register" className="block">
-              <Button className="w-full py-3.5">Sign up to play</Button>
-            </Link>
-          ) : (
-            <>
-              <Button
-                variant="bet"
-                className="w-full py-3.5"
-                disabled={phase !== "betting" || pending.length === 0 || pendingTotal > balance}
-                onClick={() => send({ t: "roulette:bet", bets: pending })}
-              >
-                Confirm <Chips credits={pendingTotal} className="ml-1" />
-              </Button>
-
-              {pending.length > 0 ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <Button variant="ghost" onClick={undo}>
-                    Undo chip
-                  </Button>
-                  <Button variant="ghost" onClick={() => setPending([])}>
-                    Clear
-                  </Button>
-                </div>
-              ) : null}
-
-              {confirmedTotal > 0 ? (
-                <p className="text-center text-xs font-bold text-grass">
-                  <Chips credits={confirmedTotal} /> on the felt
-                </p>
-              ) : null}
-
-              {/* Chips leave the balance when the bet is CONFIRMED, not when it
-                  is settled — the same as a real table, and what stops a player
-                  betting money they have already spent elsewhere. */}
-              <p className="text-center text-[10px] leading-relaxed text-ink-faint">
-                Confirmed chips leave your balance immediately and cannot be taken back off the
-                felt.
-              </p>
-            </>
-          )}
-
-          {error ? (
+          {pendingTotal > balance ? (
+            <p className="text-xs font-bold text-berry">That&apos;s more than your balance.</p>
+          ) : null}
+          {notice ? (
             <p role="alert" className="rounded-lg border border-berry/40 bg-berry/10 px-3 py-2 text-xs font-bold text-berry">
-              {error}
+              {notice}
             </p>
           ) : null}
+
+          {outcome ? (
+            <div
+              className={cn(
+                "animate-pop rounded-xl border p-3 text-center text-sm font-black",
+                outcome.totalReturn > outcome.totalStake
+                  ? "border-grass/40 bg-grass/10 text-grass"
+                  : "border-line bg-mist text-ink-soft",
+              )}
+            >
+              {outcome.totalReturn > 0 ? (
+                <>
+                  Paid <Chips credits={outcome.totalReturn} /> on a bet of{" "}
+                  <Chips credits={outcome.totalStake} />
+                </>
+              ) : (
+                "No win this time"
+              )}
+            </div>
+          ) : confirmedTotal > 0 ? (
+            <p className="text-center text-sm font-bold text-ink">
+              Riding on this spin: <Chips credits={confirmedTotal} />
+            </p>
+          ) : null}
+
+          <p className="text-center text-xs text-ink-faint">
+            Confirmed chips are paid straight away and stay down until the ball lands.
+          </p>
         </Panel>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Panel className="flex flex-col items-center gap-4 py-6">
             <RouletteWheel
-              pocket={phase === "result" || phase === "spinning" ? pocket : null}
-              spinning={phase === "spinning" || phase === "result"}
-              durationMs={8_000}
-              size={280}
+              spin={spin}
+              size={290}
+              idleLabel={phase === "loading" ? "Connecting" : "Next spin starts soon"}
             />
-
             {history.length > 0 ? (
-              <div className="flex flex-wrap justify-center gap-1">
+              <div className="flex flex-wrap justify-center gap-1" aria-label="Last numbers, newest first">
                 {history.slice(0, 18).map((round) => (
                   <span
                     key={round.roundId}
                     className={cn(
-                      "tnum rounded-md px-1.5 py-0.5 text-[10px] font-black",
-                      round.color === "green"
-                        ? "bg-table-green text-white"
-                        : round.color === "red"
-                          ? "bg-table-red text-white"
-                          : "bg-table-black text-white ring-1 ring-line",
+                      "tnum min-w-6 rounded-md px-1.5 py-1 text-center text-[11px] font-black text-white",
+                      { green: "bg-table-green", red: "bg-table-red", black: "bg-table-black" }[round.color],
                     )}
                   >
                     {round.pocket}
@@ -278,135 +275,20 @@ export function LiveRouletteGame({
             ) : null}
           </Panel>
 
-          {/* The felt. Same layout as the solo game. */}
-          <Panel className="overflow-x-auto">
-            <div className="flex min-w-[520px] gap-1">
-              <button
-                type="button"
-                disabled={phase !== "betting"}
-                onClick={() => add({ type: "straight", numbers: [0] })}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            remove({ type: "straight", numbers: [0] });
-                          }}
-                className={cn(
-                  "flex w-10 items-center justify-center rounded-lg bg-table-green text-sm font-black text-white",
-                  stakedOn("straight", [0]) > 0 && "ring-2 ring-sunshine",
-                )}
-              >
-                0
-              </button>
-
-              <div className="grid flex-1 grid-rows-3 gap-1">
-                {[2, 1, 0].map((row) => (
-                  <div key={row} className="grid grid-cols-12 gap-1">
-                    {Array.from({ length: 12 }).map((_, column) => {
-                      const number = column * 3 + row + 1;
-                      return (
-                        <button
-                          key={number}
-                          type="button"
-                          disabled={phase !== "betting"}
-                          onClick={() => add({ type: "straight", numbers: [number] })}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            remove({ type: "straight", numbers: [number] });
-                          }}
-                          className={cn(
-                            "tnum aspect-square rounded text-xs font-black text-white transition-transform hover:scale-110",
-                            RED.has(number) ? "bg-table-red" : "bg-table-black text-white ring-1 ring-line",
-                            stakedOn("straight", [number]) > 0 && "ring-2 ring-sunshine",
-                            pocket === number && phase === "result" && "ring-4 ring-ink",
-                          )}
-                        >
-                          {number}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-rows-3 gap-1">
-                {[0, 1, 2].map((column) => (
-                  <button
-                    key={column}
-                    type="button"
-                    disabled={phase !== "betting"}
-                    onClick={() => add({ type: "column", numbers: [], index: 2 - column })}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            remove({ type: "column", numbers: [], index: 2 - column });
-                          }}
-                    className={cn(
-                      "w-10 rounded-lg border border-line bg-mist text-[10px] font-black text-ink-soft",
-                      stakedOn("column", [], 2 - column) > 0 && "ring-2 ring-sunshine",
-                    )}
-                  >
-                    2:1
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-1 grid min-w-[520px] grid-cols-3 gap-1">
-              {["1st 12", "2nd 12", "3rd 12"].map((label, index) => (
-                <button
-                  key={label}
-                  type="button"
-                  disabled={phase !== "betting"}
-                  onClick={() => add({ type: "dozen", numbers: [], index })}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            remove({ type: "dozen", numbers: [], index });
-                          }}
-                  className={cn(
-                    "rounded-lg border border-line bg-mist py-2 text-xs font-black text-ink-soft",
-                    stakedOn("dozen", [], index) > 0 && "ring-2 ring-sunshine",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-1 grid min-w-[520px] grid-cols-6 gap-1">
-              {[
-                { type: "low", label: "1-18" },
-                { type: "even", label: "Even" },
-                { type: "red", label: "Red" },
-                { type: "black", label: "Black" },
-                { type: "odd", label: "Odd" },
-                { type: "high", label: "19-36" },
-              ].map((bet) => (
-                <button
-                  key={bet.type}
-                  type="button"
-                  disabled={phase !== "betting"}
-                  onClick={() => add({ type: bet.type, numbers: [] })}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            remove({ type: bet.type, numbers: [] });
-                          }}
-                  className={cn(
-                    "rounded-lg py-2 text-xs font-black",
-                    bet.type === "red"
-                      ? "bg-table-red text-white"
-                      : bet.type === "black"
-                        ? "bg-table-black text-white ring-1 ring-line"
-                        : "border border-line bg-mist text-ink-soft",
-                    stakedOn(bet.type) > 0 && "ring-2 ring-sunshine",
-                  )}
-                >
-                  {bet.label}
-                </button>
-              ))}
-            </div>
+          <Panel>
+            <RouletteFelt
+              bets={confirmed}
+              pending={pending}
+              winner={pocket}
+              disabled={!canBet}
+              onAdd={(spot: Spot) => setPending(addChip(pending, spot, unit))}
+              onRemove={(spot: Spot) => setPending(liftChip(pending, spot, unit))}
+            />
           </Panel>
 
           <Panel className="p-0">
             <h2 className="border-b border-line/60 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-ink-faint">
-              At the table · {players.length}
+              In this spin · {players.length}
             </h2>
             <div className="max-h-52 overflow-y-auto">
               {players.length === 0 ? (
@@ -424,15 +306,17 @@ export function LiveRouletteGame({
                     <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink-soft">
                       {player.username}
                     </span>
-                    <span className="text-[10px] text-ink-faint">{player.betCount} bets</span>
-                    <Chips credits={player.total} compact className="text-xs text-sunshine" />
+                    <span className="text-[11px] text-ink-faint">
+                      {player.betCount} {player.betCount === 1 ? "spot" : "spots"}
+                    </span>
+                    <Chips credits={player.total} compact className="text-xs text-ink" />
                   </div>
                 ))
               )}
             </div>
           </Panel>
 
-          <TableChat room={"roulette"} signedIn={signedIn} label="Table chat" />
+          <TableChat room="roulette" signedIn={signedIn} label="Table chat" />
         </div>
       </div>
     </div>

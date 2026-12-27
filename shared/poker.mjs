@@ -33,7 +33,8 @@ export const TABLE_LIMITS = {
    * every raked pot, so dumping is not free. The high-stakes games stay on
    * house tables, where the same limits apply to everyone.
    */
-  minBlind: T(1),
+  // A big blind of 1 would leave a small blind of 1 as well.
+  minBlind: T(2),
   maxBlind: T(500),
   /** Buy-in is expressed in big blinds, the way poker players actually think. */
   minBuyInBb: 20,
@@ -61,7 +62,7 @@ export function validateTable({ name, bigBlind, maxSeats, buyInBb }) {
   }
 
   if (!Number.isInteger(bigBlind) || bigBlind < TABLE_LIMITS.minBlind || bigBlind > TABLE_LIMITS.maxBlind) {
-    return `Big blind must be between ${TABLE_LIMITS.minBlind / 100} and ${TABLE_LIMITS.maxBlind / 100} tokens.`;
+    return `Big blind must be between ${TABLE_LIMITS.minBlind} and ${TABLE_LIMITS.maxBlind} tokens.`;
   }
 
   if (!TABLE_LIMITS.seats.includes(maxSeats)) return "Pick a valid seat count.";

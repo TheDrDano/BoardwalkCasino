@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 
-import { signIn, type FormState } from "@/app/actions";
-import { startSignup } from "@/server/signup";
+import { GoogleMark } from "@/components/icons";
+import { useSession } from "@/components/session";
 import { Button, Panel } from "@/components/ui";
+import { GOOGLE_ERRORS, signIn, startSignup, type FormState } from "@/lib/actions";
 import { CREDITS_PER_CHIP, STARTING_BALANCE } from "@shared/chips.mjs";
 
 function Submit({ label }: { label: string }) {
@@ -18,34 +20,68 @@ function Submit({ label }: { label: string }) {
   );
 }
 
-export function AuthForm({
-  mode,
-  operator,
-}: {
-  mode: "login" | "register";
-  /** Rendered on the operator hostname, which has no signup and no casino. */
-  operator?: boolean;
-}) {
-  // Registering is step one of two: it creates NOTHING and sends a code. See
-  // src/server/signup.ts.
-  const action = mode === "login" ? signIn : startSignup;
-  const [state, formAction] = useActionState<FormState, FormData>(action, {});
+/** Goes to the page a form says to go to, with the session read again first. */
+export function useFollow(state: FormState) {
+  const router = useRouter();
+  const { refresh } = useSession();
+  useEffect(() => {
+    if (!state.next) return;
+    void refresh().then(() => router.replace(state.next!));
+  }, [state, refresh, router]);
+}
+
+export function AuthForm({ mode }: { mode: "login" | "register" }) {
+  const { user, google } = useSession();
+  const router = useRouter();
+  const [state, formAction] = useActionState<FormState, FormData>(
+    mode === "login" ? signIn : startSignup,
+    {},
+  );
+  useFollow(state);
+
+  // Already signed in: there's nothing to do here.
+  useEffect(() => {
+    if (user && !state.next) router.replace("/");
+  }, [user, state.next, router]);
+
+  // Why Google sent someone back here without signing them in.
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get("error");
+    if (code) setGoogleError(GOOGLE_ERRORS[code] ?? null);
+  }, []);
+
+  const error = state.error ?? googleError;
 
   return (
     <div className="mx-auto flex min-h-[70dvh] max-w-md items-center px-4 py-10">
       <Panel className="w-full p-7">
         <h1 className="sign-text text-2xl font-black text-coral">
-          {operator ? "Operator sign-in" : mode === "login" ? "Welcome back" : "Come on in"}
+          {mode === "login" ? "Welcome back" : "Make an account"}
         </h1>
         <p className="mt-1.5 text-sm text-ink-soft">
-          {operator
-            ? "BIG Studio operations. Staff accounts only."
-            : mode === "login"
+          {mode === "login"
             ? "Your tokens are where you left them."
-            : `${(STARTING_BALANCE / CREDITS_PER_CHIP).toLocaleString()} free tokens. No card, ever.`}
+            : `You start with ${(STARTING_BALANCE / CREDITS_PER_CHIP).toLocaleString()} free tokens.`}
         </p>
 
-        <form action={formAction} className="mt-6 space-y-4">
+        {google ? (
+          <>
+            {/* A plain link: the browser has to leave the site for Google. */}
+            <a
+              href="/api/auth/google"
+              className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border-2 border-line bg-white px-4 py-3 text-sm font-bold text-ink transition-colors hover:border-line-strong hover:bg-mist"
+            >
+              <GoogleMark size={18} />
+              Continue with Google
+            </a>
+            <p className="mt-5 flex items-center gap-3 text-xs font-bold text-ink-faint before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+              or
+            </p>
+          </>
+        ) : null}
+
+        <form action={formAction} className="mt-5 space-y-4">
           <label className="block">
             <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
               {mode === "register" ? "Username" : "Username or email"}
@@ -111,55 +147,36 @@ export function AuthForm({
                   anti-abuse control for the cache, the draws and the level
                   unlocks — see the comment on the column. */}
               <span className="mt-1 block text-[11px] text-ink-faint">
-                We send a six-digit code to confirm it. Used for that and for password resets,
-                nothing else — no mail, ever.
+                We send a six-digit code to confirm it.
               </span>
             </label>
           ) : null}
 
-          {state.error ? (
+          {error ? (
             <p
               role="alert"
               className="rounded-lg border border-berry/40 bg-berry/10 px-3 py-2 text-sm font-bold text-berry"
             >
-              {state.error}
+              {error}
             </p>
           ) : null}
 
           <Submit label={mode === "login" ? "Sign in" : "Create account"} />
         </form>
 
-        {operator ? null : (
         <p className="mt-5 text-center text-sm text-ink-faint">
-          {mode === "login" ? (
-            <>
-              No account?{" "}
-              <Link href="/register" className="font-bold text-sea hover:underline">
-                Get free tokens
-              </Link>
-            </>
-          ) : (
-            <>
-              Already here?{" "}
-              <Link href="/login" className="font-bold text-sea hover:underline">
-                Sign in
-              </Link>
-            </>
-          )}
+          {mode === "login" ? "No account yet? " : "Already have an account? "}
+          <Link
+            href={mode === "login" ? "/register" : "/login"}
+            className="font-bold text-sea-deep hover:underline"
+          >
+            {mode === "login" ? "Make one" : "Sign in"}
+          </Link>
         </p>
-        )}
 
-        {operator ? (
-          <p className="mt-5 border-t-2 border-line pt-4 text-center text-[11px] leading-relaxed text-ink-faint">
-            This session is scoped to this hostname only. Signing in here does not sign you in to
-            the casino, and vice versa.
-          </p>
-        ) : (
         <p className="mt-5 border-t border-line/60 pt-4 text-center text-[11px] leading-relaxed text-ink-faint">
-          BIG Studio is a simulation. Tokens are free, have no value, cannot be bought and cannot
-          be cashed out. There is no payment processing anywhere in this product.
+          Tokens are free and have no value. They can&apos;t be bought or cashed out.
         </p>
-        )}
       </Panel>
     </div>
   );

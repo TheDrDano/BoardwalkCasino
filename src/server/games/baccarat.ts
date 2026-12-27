@@ -82,6 +82,7 @@ export const baccaratEngine: InstantEngine<BaccaratInput> = {
   stateful: false,
 
   parse: (raw) => input.parse(raw),
+  stakeOf: ({ bets }) => Object.values(bets).reduce((sum, amount) => sum + amount, 0),
 
   play(bet, rng) {
     // Six cards is the maximum any coup can use. Shuffling a full deck and

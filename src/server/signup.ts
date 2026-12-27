@@ -1,10 +1,9 @@
-"use server";
+import "server-only";
 
-import { createHash, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 
 import { eq, lt, or, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 
 import { db } from "@/db";
 import { pendingSignups, users } from "@/db/schema";
@@ -12,8 +11,9 @@ import {
   createSession,
   EMAIL_MAX_LENGTH,
   EMAIL_PATTERN,
-  finishRegistration,
+  createAccount,
   hashPassword,
+  RESERVED_USERNAMES,
   USERNAME_PATTERN,
 } from "@/server/auth";
 import { emailBlocked, normaliseEmail } from "@/server/email-block";
@@ -41,7 +41,8 @@ const CODE_TTL_MS = 60 * 60 * 1000;
 const MAX_TRIES = 6;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 
-export type SignupState = { error?: string; ok?: string; email?: string };
+/** What the forms get back. `next` is the page to go to once it worked. */
+export type SignupState = { error?: string; ok?: string; email?: string; next?: string };
 
 function newCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -56,10 +57,7 @@ async function sweepExpired() {
 /* Step one                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export async function startSignup(
-  _previous: SignupState,
-  formData: FormData,
-): Promise<SignupState> {
+export async function startSignup(formData: FormData): Promise<SignupState> {
   await sweepExpired();
 
   const username = String(formData.get("username") ?? "").trim().toLowerCase();
@@ -69,6 +67,7 @@ export async function startSignup(
   if (!USERNAME_PATTERN.test(username)) {
     return { error: "Username must be 3-20 characters: lowercase letters, numbers, underscore." };
   }
+  if (RESERVED_USERNAMES.has(username)) return { error: "That username is reserved." };
   if (password.length < 8) return { error: "Password must be at least 8 characters." };
   if (!email) return { error: "An email address is required." };
   if (email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) {
@@ -138,7 +137,7 @@ export async function startSignup(
     maxAge: Math.floor(CODE_TTL_MS / 1000),
   });
 
-  redirect("/register/confirm");
+  return { next: "/register/confirm" };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -167,10 +166,7 @@ export async function pendingSignup() {
   return row;
 }
 
-export async function confirmSignup(
-  _previous: SignupState,
-  formData: FormData,
-): Promise<SignupState> {
+export async function confirmSignup(formData: FormData): Promise<SignupState> {
   const jar = await cookies();
   const id = jar.get(PENDING_COOKIE)?.value;
   if (!id) return { error: "That signup has expired. Start again." };
@@ -209,25 +205,24 @@ export async function confirmSignup(
   // NOW the account exists. The name could have been taken while this attempt
   // was open, so this can still fail — and it fails here, where it can be
   // explained, rather than silently.
-  const result = await finishRegistration({
+  const user = await createAccount({
     username: pending.username,
     passwordHash: pending.passwordHash,
     email: pending.email,
   });
 
-  if (!result.ok) return { error: result.error, email: pending.email };
+  if (!user) {
+    return { error: "That username or email was taken while you were confirming. Start again." };
+  }
 
   await db.delete(pendingSignups).where(eq(pendingSignups.id, id));
   jar.delete(PENDING_COOKIE);
 
-  await createSession(result.user.id);
-  redirect("/");
+  await createSession(user.id);
+  return { next: "/" };
 }
 
-export async function resendSignupCode(
-  _previous: SignupState,
-  _formData: FormData,
-): Promise<SignupState> {
+export async function resendSignupCode(): Promise<SignupState> {
   const pending = await pendingSignup();
   if (!pending) return { error: "That signup has expired. Start again." };
 
@@ -256,11 +251,4 @@ export async function cancelSignup() {
 
   if (id) await db.delete(pendingSignups).where(eq(pendingSignups.id, id)).catch(() => {});
   jar.delete(PENDING_COOKIE);
-
-  redirect("/register");
-}
-
-/** Only used to decide whether the confirm step has anything to show. */
-export async function hashOf(value: string) {
-  return createHash("sha256").update(value).digest("hex");
 }

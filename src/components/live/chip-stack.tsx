@@ -19,27 +19,29 @@ import { cn } from "@/lib/utils";
  * disc, and the number is kept underneath for when the exact figure matters.
  */
 
-/** Denomination, colour, and the point at which it starts appearing. */
+/** Denomination in tokens, and its colours. */
 const DENOMS = [
-  { value: 100_000, ring: "#1b2340", face: "#3b4a7a" }, // 1,000 tokens
-  { value: 25_000, ring: "#6d28d9", face: "#8b5cf6" }, //     250
-  { value: 5_000, ring: "#166534", face: "#22c55e" }, //       50
-  { value: 1_000, ring: "#b91c1c", face: "#ef4444" }, //       10
-  { value: 100, ring: "#a16207", face: "#eab308" }, //          1
-  { value: 10, ring: "#9ca3af", face: "#e5e7eb" }, //         0.1
+  { value: 5_000, ring: "#1b2340", face: "#3b4a7a" },
+  { value: 1_000, ring: "#6d28d9", face: "#8b5cf6" },
+  { value: 100, ring: "#111827", face: "#374151" },
+  { value: 25, ring: "#166534", face: "#22c55e" },
+  { value: 5, ring: "#b91c1c", face: "#ef4444" },
+  { value: 1, ring: "#9ca3af", face: "#e5e7eb" },
 ];
 
 /** At most this many discs, so a huge bet does not become a tower. */
-const MAX_DISCS = 9;
+const MAX_DISCS = 6;
 
 export function ChipStack({
   credits,
   className,
+  amountClassName,
   showAmount = true,
   size = 18,
 }: {
   credits: number;
   className?: string;
+  amountClassName?: string;
   showAmount?: boolean;
   size?: number;
 }) {
@@ -57,17 +59,11 @@ export function ChipStack({
     if (discs.length >= MAX_DISCS) break;
   }
 
-  // A stake smaller than the smallest denomination still deserves one chip —
-  // an empty space would read as "no bet".
-  if (discs.length === 0) discs.push(DENOMS[DENOMS.length - 1]);
-
-  const overlap = Math.round(size * 0.72);
-
   return (
     <span className={cn("inline-flex flex-col items-center", className)}>
       <span
         className="relative block"
-        style={{ width: size, height: overlap * (discs.length - 1) + size * 0.5 + 4 }}
+        style={{ width: size, height: size * 0.28 * (discs.length - 1) + size * 0.5 }}
       >
         {/* Stacked bottom-up, so the tallest stacks read as taller. */}
         {discs.map((disc, index) => (
@@ -89,7 +85,7 @@ export function ChipStack({
       </span>
 
       {showAmount ? (
-        <span className="tnum mt-0.5 text-[10px] font-black text-ink">
+        <span className={cn("tnum mt-0.5 text-[11px] font-black text-ink", amountClassName)}>
           {formatChips(credits, { compact: true })}
         </span>
       ) : null}

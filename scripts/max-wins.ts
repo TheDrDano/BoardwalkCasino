@@ -13,7 +13,7 @@ import { SYMBOLS as SCRATCH } from "@/server/games/scratch";
 import { SYMBOLS as SLOTS, LINES, STRIPS, FREE_SPIN_MULTIPLIER } from "@/server/games/slots";
 import { plinkoTable } from "@/server/games/plinko";
 import { minesMultiplier, TILES } from "@/server/games/mines";
-import { PAYTABLE as VIDEO_POKER } from "@/server/games/video-poker";
+import { PAYTABLE as VIDEO_POKER } from "@shared/video-poker.mjs";
 
 const claimed = Object.fromEntries(GAMES.map((g) => [g.key, g.maxWin]));
 
@@ -44,7 +44,7 @@ actual.plinko = Math.max(
     Array.from({ length: 9 }, (_, i) => Math.max(...plinkoTable(risk, i + 8))),
   ),
 );
-actual["video-poker"] = Math.max(...Object.values(VIDEO_POKER));
+actual["video-poker"] = Math.max(...VIDEO_POKER.map((row) => row.pays));
 
 // Mines peaks in the MIDDLE, not at 24 mines: the multiplier is C(25,k)/C(25-m,k)
 // and the binomial coefficient is largest around k = 12.

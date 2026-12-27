@@ -17,6 +17,8 @@ import {
   PlayingCard,
   StakeInput,
 } from "@/components/ui";
+import { ChipStack } from "@/components/live/chip-stack";
+import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
 import { TableChat } from "@/components/live/table-chat";
 import { parseChips } from "@shared/chips.mjs";
 import { cn } from "@/lib/utils";
@@ -48,8 +50,28 @@ type Seat = {
   avatarKey: string | null;
   bet: number;
   insurance: number;
+  insuranceAnswered: boolean;
+  leaving: boolean;
   hands: Hand[];
-  result: { returned: number; staked: number } | null;
+  result: { returned: number; staked: number; hands: Array<{ outcome: string }> } | null;
+};
+
+const PHASES: Record<string, string> = {
+  waiting: "Waiting for players",
+  betting: "Place your bets",
+  dealing: "Dealing",
+  insurance: "Insurance?",
+  playing: "Players' turn",
+  dealer: "Dealer's turn",
+  settled: "Round over",
+};
+
+const OUTCOMES: Record<string, { label: string; tone: string }> = {
+  blackjack: { label: "Blackjack!", tone: "text-grass" },
+  win: { label: "Win", tone: "text-grass" },
+  push: { label: "Push", tone: "text-ink-soft" },
+  lose: { label: "Lose", tone: "text-berry" },
+  bust: { label: "Bust", tone: "text-berry" },
 };
 
 type TableState = {
@@ -58,7 +80,7 @@ type TableState = {
   minBet: number;
   maxBet: number;
   phase: string;
-  deadline: number | null;
+  endsIn: number | null;
   dealer: number[];
   dealerTotal: number;
   holeHidden: boolean;
@@ -84,7 +106,6 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
   const [state, setState] = useState<TableState | null>(null);
   const [stakeText, setStakeText] = useState("100");
   const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(Date.now());
 
   useChannel("lobby", (message: Message) => {
     if (message.t === "hello") {
@@ -94,10 +115,12 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
   });
 
   useChannel(tableId ? `bj:${tableId}` : null, (message: Message) => {
-    if (message.t === "bj:state") setState(message as unknown as TableState);
+    if (message.t === "bj:state" && message.tableId === tableId) {
+      setState(message as unknown as TableState);
+    }
     if (message.t === "error") {
       setError(String(message.message));
-      setTimeout(() => setError(null), 3_000);
+      setTimeout(() => setError(null), 5_000);
     }
   });
 
@@ -105,16 +128,13 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
     if (status === "open") send({ t: "bj:tables" });
   }, [status, send]);
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 200);
-    return () => clearInterval(timer);
-  }, []);
-
   const mySeat = state?.seats.find((seat) => seat?.userId === me?.id) ?? null;
   const isMyTurn = Boolean(mySeat && state?.actor?.seat === mySeat.index);
   const myHand = isMyTurn && state?.actor ? mySeat?.hands[state.actor.hand] : null;
 
-  const secondsLeft = state?.deadline && state.deadline > now ? (state.deadline - now) / 1000 : 0;
+  const secondsLeft = useCountdown(state?.endsIn, state);
+  const unlocked = useUnlocked("liveTables");
+  const stake = parseChips(stakeText) ?? 0;
 
   if (!tableId) {
     return (
@@ -128,9 +148,11 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
           <Badge tone="berry">Live</Badge>
         </div>
 
+        <JoinNotice feature="liveTables" what="Live Blackjack" />
+
         <p className="mb-4 text-sm text-ink-soft">
-          Six-deck shoe dealt down to the cut card, so counting genuinely works — and the running
-          count is on screen for everybody, not just whoever is keeping it.
+          Everyone plays from the same six decks, dealt until three quarters are gone. Counting
+          works here, and the running count is on screen for everybody.
         </p>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -179,7 +201,7 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
         <h1 className="text-lg font-black text-ink">{state?.name ?? "Table"}</h1>
         {state ? (
           <>
-            <Badge tone="neutral">{state.phase}</Badge>
+            <Badge tone="neutral">{PHASES[state.phase] ?? state.phase}</Badge>
             <Badge tone={state.shoe.count > 0 ? "grass" : "neutral"}>
               count {state.shoe.count > 0 ? `+${state.shoe.count}` : state.shoe.count}
             </Badge>
@@ -188,7 +210,21 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
             </span>
           </>
         ) : null}
+        {/* Always here, not only while you're waiting: you may want to leave on your own turn. */}
+        {mySeat ? (
+          <Button
+            variant="ghost"
+            className="ml-auto px-3 py-1.5 text-xs"
+            disabled={mySeat.leaving}
+            title="If you have a hand, it stands and is still paid."
+            onClick={() => send({ t: "bj:stand", tableId })}
+          >
+            {mySeat.leaving ? "Leaving after this hand" : "Leave seat"}
+          </Button>
+        ) : null}
       </div>
+
+      <JoinNotice feature="liveTables" what="Live Blackjack" />
 
       {/*
         A BLACKJACK TABLE IS A HALF-ROUND, NOT A RECTANGLE.
@@ -233,7 +269,7 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                 instead of mounting one — the reveal did not animate and the
                 cards beside it twitched as the row re-centred. */}
             {state?.holeHidden && state.dealer.length > 0 ? (
-              <PlayingCard key={cardKey(state.dealer.length, null, "hole")} card={0} hidden dealt />
+              <PlayingCard key="hole" card={0} hidden dealt className="felt-piece" />
             ) : null}
             {!state?.dealer.length ? (
               <>
@@ -254,11 +290,11 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                 <button
                   key={index}
                   type="button"
-                  disabled={!signedIn || Boolean(mySeat)}
+                  disabled={!signedIn || !unlocked || Boolean(mySeat)}
                   onClick={() => send({ t: "bj:sit", tableId, seat: index })}
-                  className="rounded-xl border-2 border-dashed border-white/25 bg-black/10 py-8 text-xs font-bold text-white/65 backdrop-blur-[2px] transition-colors hover:border-sunshine/60 hover:text-sunshine disabled:opacity-40"
+                  className="min-h-32 rounded-xl border-2 border-dashed border-white/40 bg-black/15 text-sm font-bold text-white transition-colors enabled:hover:border-sunshine enabled:hover:text-sunshine disabled:cursor-default disabled:opacity-50"
                 >
-                  Sit
+                  {mySeat || !unlocked ? "Empty" : "Sit here"}
                 </button>
               );
             }
@@ -268,8 +304,8 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                 key={index}
                 className={cn(
                   "felt-piece rounded-xl border-2 p-2.5 backdrop-blur-[2px]",
-                  isActor ? "border-sea bg-paper/95" : "border-line bg-paper/90",
-                  isMe && "ring-1 ring-sunshine/40",
+                  isActor ? "border-sea bg-paper ring-2 ring-sea" : "border-line bg-paper/95",
+                  isMe && !isActor && "ring-2 ring-sunshine",
                 )}
               >
                 <div className="flex items-center gap-1.5">
@@ -304,30 +340,47 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                             />
                           ))}
                         </div>
-                        <p className="mt-1 text-[10px] font-black">
+                        <p className="mt-1 text-xs font-black text-ink">
                           {hand.total}
-                          {hand.busted ? <span className="text-berry"> bust</span> : null}
-                          {hand.blackjack ? <span className="text-sunshine"> BJ</span> : null}
+                          {seat.result ? (
+                            <span className={OUTCOMES[seat.result.hands[handIndex]?.outcome]?.tone}>
+                              {" "}
+                              · {OUTCOMES[seat.result.hands[handIndex]?.outcome]?.label}
+                            </span>
+                          ) : hand.busted ? (
+                            <span className="text-berry"> · Bust</span>
+                          ) : hand.blackjack ? (
+                            <span className="text-grass"> · Blackjack!</span>
+                          ) : hand.doubled ? (
+                            <span className="text-ink-faint"> · doubled</span>
+                          ) : null}
                         </p>
                       </div>
                     ))
                   )}
                 </div>
 
-                {seat.bet > 0 ? (
-                  <Chips credits={seat.bet} compact className="mt-1 text-[10px] text-sunshine" />
-                ) : null}
-                {seat.result ? (
-                  <p
-                    className={cn(
-                      "mt-1 text-[10px] font-black",
-                      seat.result.returned > seat.result.staked ? "text-grass" : "text-berry",
-                    )}
-                  >
-                    {seat.result.returned > seat.result.staked ? "+" : ""}
-                    {((seat.result.returned - seat.result.staked) / 100).toFixed(2)}
-                  </p>
-                ) : null}
+                <div className="mt-1 min-h-9">
+                  {seat.result ? (
+                    <Chips
+                      credits={seat.result.returned - seat.result.staked}
+                      showSign
+                      className={cn(
+                        "text-sm",
+                        seat.result.returned > seat.result.staked
+                          ? "text-grass"
+                          : seat.result.returned === seat.result.staked
+                            ? "text-ink-soft"
+                            : "text-berry",
+                      )}
+                    />
+                  ) : seat.bet > 0 ? (
+                    <ChipStack
+                      credits={seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet}
+                      size={16}
+                    />
+                  ) : null}
+                </div>
               </div>
             );
           })}
@@ -342,13 +395,11 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
           </p>
         ) : null}
 
-        {state?.deadline ? (
-          <div className="h-1 overflow-hidden rounded-full bg-mist">
-            <div
-              className="h-full bg-sea transition-[width] duration-200 ease-linear"
-              style={{ width: `${Math.min(100, (secondsLeft / 20) * 100)}%` }}
-            />
-          </div>
+        {state?.endsIn != null ? (
+          <TimeBar
+            seconds={secondsLeft}
+            of={{ betting: 15, insurance: 10, playing: 20 }[state.phase] ?? 20}
+          />
         ) : null}
 
         {!signedIn ? (
@@ -356,7 +407,14 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
             <Button className="w-full py-3">Sign up to play</Button>
           </Link>
         ) : !mySeat ? (
-          <p className="text-center text-sm text-ink-faint">Take a seat to join the next round.</p>
+          <p className="text-center text-sm text-ink-faint">
+            {unlocked ? "Pick a seat to join the next round." : "You're watching."}
+          </p>
+        ) : state?.phase === "betting" && mySeat.bet > 0 ? (
+          <p className="text-center text-sm font-bold text-ink">
+            <Chips credits={mySeat.bet} /> down. Dealing in {Math.ceil(secondsLeft)}s, or as soon as
+            everyone has bet.
+          </p>
         ) : state?.phase === "betting" ? (
           <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
             <StakeInput
@@ -365,62 +423,71 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
               balance={balance}
               min={state.minBet}
               max={state.maxBet}
-              disabled={mySeat.bet > 0}
             />
             <Button
               variant="bet"
-              className="self-end px-6 py-3"
-              disabled={mySeat.bet > 0}
-              onClick={() => send({ t: "bj:bet", tableId, stake: parseChips(stakeText) ?? 0 })}
+              className="self-end px-8 py-3"
+              disabled={stake < state.minBet || stake > state.maxBet || stake > balance}
+              onClick={() => send({ t: "bj:bet", tableId, stake })}
             >
-              {mySeat.bet > 0 ? "Bet placed" : `Bet · ${secondsLeft.toFixed(0)}s`}
+              Bet · {Math.ceil(secondsLeft)}s
             </Button>
           </div>
-        ) : state?.phase === "insurance" ? (
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="ghost" onClick={() => send({ t: "bj:insurance", tableId, take: false })}>
-              No insurance
-            </Button>
-            <Button variant="cash" onClick={() => send({ t: "bj:insurance", tableId, take: true })}>
-              Insure (half bet, pays 2:1)
-            </Button>
-          </div>
+        ) : state?.phase === "insurance" && mySeat.bet > 0 && !mySeat.insuranceAnswered ? (
+          <>
+            <p className="text-center text-sm font-bold text-ink">
+              The dealer shows an ace. Insurance costs half your bet and pays 2 to 1.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="ghost" onClick={() => send({ t: "bj:insurance", tableId, take: false })}>
+                No thanks
+              </Button>
+              <Button
+                variant="cash"
+                disabled={balance < Math.floor(mySeat.bet / 2)}
+                onClick={() => send({ t: "bj:insurance", tableId, take: true })}
+              >
+                Insure for {Math.floor(mySeat.bet / 2)}
+              </Button>
+            </div>
+          </>
         ) : isMyTurn && myHand ? (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Button variant="ghost" onClick={() => send({ t: "bj:action", tableId, action: "hit" })}>
-              Hit
-            </Button>
-            <Button variant="ghost" onClick={() => send({ t: "bj:action", tableId, action: "stand" })}>
-              Stand
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={myHand.cards.length !== 2}
-              onClick={() => send({ t: "bj:action", tableId, action: "double" })}
-            >
-              Double
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={
-                myHand.cards.length !== 2 || myHand.cards[0] % 13 !== myHand.cards[1] % 13
-              }
-              onClick={() => send({ t: "bj:action", tableId, action: "split" })}
-            >
-              Split
-            </Button>
-          </div>
+          <>
+            <p className="text-sm font-black text-ink">Your turn · {Math.ceil(secondsLeft)}s</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Button variant="bet" onClick={() => send({ t: "bj:action", tableId, action: "hit" })}>
+                Hit
+              </Button>
+              <Button onClick={() => send({ t: "bj:action", tableId, action: "stand" })}>Stand</Button>
+              <Button
+                variant="ghost"
+                disabled={myHand.cards.length !== 2 || balance < myHand.bet}
+                onClick={() => send({ t: "bj:action", tableId, action: "double" })}
+              >
+                Double
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={
+                  myHand.cards.length !== 2 ||
+                  myHand.cards[0] % 13 !== myHand.cards[1] % 13 ||
+                  mySeat.hands.length >= 4 ||
+                  balance < myHand.bet
+                }
+                onClick={() => send({ t: "bj:action", tableId, action: "split" })}
+              >
+                Split
+              </Button>
+            </div>
+          </>
         ) : (
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-ink-faint">Waiting for the table.</p>
-            <Button
-              variant="ghost"
-              className="text-xs"
-              onClick={() => send({ t: "bj:stand", tableId })}
-            >
-              Leave seat
-            </Button>
-          </div>
+          <p className="text-center text-sm text-ink-faint">
+            {state?.phase === "settled"
+              ? "The next round starts in a few seconds."
+              : mySeat.bet === 0
+                ? "You're in from the next round."
+                : "Waiting for the table."}
+          </p>
         )}
       </Panel>
 

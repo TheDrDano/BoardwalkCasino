@@ -1,6 +1,6 @@
 import { evaluate } from "../shared/cards.mjs";
 import { hashServerSeed, newServerSeed, shuffle } from "../shared/fair.mjs";
-import { sql } from "./db.mjs";
+import { persist, sql } from "./db.mjs";
 import { broadcast, pushWallet, send, sendToUser } from "./hub.mjs";
 import { credit, debit, InsufficientFunds } from "./wallet.mjs";
 import { IDLE_REAP_MS, MAX_TABLES_PER_PLAYER, TABLE_LIMITS, validateTable } from "../shared/poker.mjs";
@@ -40,7 +40,12 @@ import { hasUnlock, UNLOCKS } from "../shared/levels.mjs";
 
 const ACTION_MS = 20_000;
 const HAND_PAUSE_MS = 4_000;
-const SHOWDOWN_MS = 5_000;
+const SHOWDOWN_MS = 6_000;
+/** Between cards when everyone is all in and the rest of the board is dealt out. */
+const RUNOUT_MS = 1_100;
+
+/** Turns missed in a row before a player is stood up. */
+const MAX_MISSED_TURNS = 2;
 
 /** tableId -> Table */
 const tables = new Map();
@@ -59,11 +64,9 @@ const tables = new Map();
  * eligible for, out of a pot that then cannot pay the player who actually won
  * the rest.
  */
-function buildPots(seats) {
-  const contributors = seats.filter((seat) => seat && seat.committed > 0);
-  if (contributors.length === 0) return [];
-
-  const levels = [...new Set(contributors.map((seat) => seat.committed))].sort((a, b) => a - b);
+export function buildPots(contributions) {
+  const contributors = contributions.filter((entry) => entry.committed > 0);
+  const levels = [...new Set(contributors.map((entry) => entry.committed))].sort((a, b) => a - b);
 
   const pots = [];
   let previous = 0;
@@ -72,14 +75,16 @@ function buildPots(seats) {
     let amount = 0;
     const eligible = [];
 
-    for (const seat of contributors) {
-      const slice = Math.min(seat.committed, level) - previous;
-      if (slice > 0) amount += slice;
+    for (const entry of contributors) {
+      amount += Math.max(0, Math.min(entry.committed, level) - previous);
       // A folded player's chips stay in the pot but they cannot win it.
-      if (seat.committed >= level && !seat.folded) eligible.push(seat.index);
+      if (entry.committed >= level && !entry.folded) eligible.push(entry.index);
     }
 
-    if (amount > 0) pots.push({ amount, eligible });
+    // Nobody left can win this layer: the players who put it in all folded. It belongs to
+    // whoever wins the layer below, not to nobody.
+    if (eligible.length === 0 && pots.length > 0) pots[pots.length - 1].amount += amount;
+    else pots.push({ amount, eligible });
     previous = level;
   }
 
@@ -121,10 +126,16 @@ class Table {
     this.actionDeadline = 0;
     this.handNumber = 0;
     this.hand = null; // { serverSeed, hash, clientSeed, nonce }
-    this.pots = [];
+    /** Chips left in the pot by players who stood up in the middle of the hand. */
+    this.dead = [];
     this.lastResult = null;
 
     this.timer = null;
+  }
+
+  /** A hand is being played, from the first card to the last. The showdown is over it. */
+  handRunning() {
+    return !["waiting", "showdown"].includes(this.phase);
   }
 
   /* ---------------------------------------------------------------- seating */
@@ -149,7 +160,7 @@ class Table {
   }
 
   async sit(clientId, user, seatIndex, buyIn) {
-    if (seatIndex < 0 || seatIndex >= this.maxSeats) {
+    if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= this.maxSeats) {
       send(clientId, { t: "error", message: "No such seat." });
       return;
     }
@@ -181,19 +192,25 @@ class Table {
       return;
     }
 
-    const amount = Math.floor(Number(buyIn));
-    if (amount < this.minBuyIn || amount > this.maxBuyIn) {
-      send(clientId, { t: "error", message: "Buy-in is outside the table range." });
+    const amount = Number(buyIn);
+    if (!Number.isSafeInteger(amount) || amount < this.minBuyIn || amount > this.maxBuyIn) {
+      send(clientId, {
+        t: "error",
+        message: `Bring between ${this.minBuyIn.toLocaleString("en-US")} and ${this.maxBuyIn.toLocaleString("en-US")} tokens.`,
+      });
       return;
     }
 
+    let rowId;
     try {
       await sql.begin(async (tx) => {
         await debit(tx, user.id, amount, "buyin", { note: `holdem ${this.name}` });
-        await tx`
+        const [row] = await tx`
           insert into poker_seats (table_id, user_id, seat_index, stack)
           values (${this.id}, ${user.id}, ${seatIndex}, ${amount})
+          returning id
         `;
+        rowId = row.id;
       });
     } catch (error) {
       if (error instanceof InsufficientFunds) {
@@ -201,6 +218,9 @@ class Table {
           t: "error",
           message: `Not enough chips for a ${amount.toLocaleString("en-US")} buy-in.`,
         });
+      } else if (error.code === "23505") {
+        // Somebody was a moment faster, or the last player is still being paid out.
+        send(clientId, { t: "error", message: "That seat isn't free yet. Try again." });
       } else {
         console.error("[holdem] sit failed", error);
         send(clientId, { t: "error", message: "Could not take that seat." });
@@ -210,6 +230,7 @@ class Table {
 
     this.seats[seatIndex] = {
       index: seatIndex,
+      rowId,
       userId: user.id,
       username: user.displayName,
       avatarHue: user.avatarHue,
@@ -223,12 +244,15 @@ class Table {
       acted: false,
       inHand: false,
       sittingOut: false,
+      leaving: false,
+      missedTurns: 0,
       lastAction: null,
     };
 
     await pushWallet(user.id);
     this.touch();
     this.push();
+    this.announce();
     this.maybeStart();
   }
 
@@ -244,28 +268,48 @@ class Table {
     sql`update poker_tables set last_active_at = now() where id = ${this.id}`.catch(() => {});
   }
 
+  /**
+   * Gives up a seat and moves the stack back to the balance.
+   *
+   * Standing up in the middle of a hand folds it. What's already in the pot stays there:
+   * returning it would let anyone escape a losing hand by leaving. Once the betting is over for
+   * a player there's no decision left to dodge, so they keep their share of the pot and leave
+   * when the hand is over.
+   */
   async stand(userId) {
     const seat = this.seated().find((s) => s.userId === userId);
     if (!seat) return;
 
-    // A player who leaves mid-hand forfeits it but keeps their stack minus
-    // whatever is already in the pot. Returning the committed chips would let
-    // anyone escape a losing hand by standing up.
-    if (seat.inHand && !seat.folded) {
+    if (this.handRunning() && seat.inHand) {
+      if (!seat.folded && (seat.allIn || this.phase === "runout")) {
+        seat.leaving = true;
+        this.push();
+        return;
+      }
+
+      // Emptying the seat used to take these chips out of the hand, and they were gone.
+      if (seat.committed > 0) this.dead.push({ index: -1, committed: seat.committed, folded: true });
       seat.folded = true;
-      seat.lastAction = "fold";
-      if (this.actor === seat.index) this.advance();
+      seat.committed = 0;
     }
 
     const remaining = seat.stack;
+    const wasActor = this.actor === seat.index;
     this.seats[seat.index] = null;
 
+    // Only while a hand is running. During the showdown the pot has been paid already, and
+    // moving the hand along again paid it a second time.
+    if (this.handRunning() && this.phase !== "runout") {
+      if (this.live().length <= 1) void this.finish(false);
+      else if (wasActor) this.advance(seat.index);
+    }
+
     try {
-      await sql.begin(async (tx) => {
-        await tx`delete from poker_seats where table_id = ${this.id} and user_id = ${userId}`;
-        if (remaining > 0) {
-          await credit(tx, userId, remaining, "cashout", { note: `holdem ${this.name}` });
-        }
+      // The balance first and then the seat, the same order as sitting down. The other way
+      // round, leaving and sitting straight back down could deadlock, and the stack was lost.
+      await persist(async (tx) => {
+        await credit(tx, userId, remaining, "cashout", { note: `holdem ${this.name}` });
+        await tx`delete from poker_seats where id = ${seat.rowId}`;
       });
       await pushWallet(userId);
     } catch (error) {
@@ -273,6 +317,12 @@ class Table {
     }
 
     this.push();
+    this.announce();
+  }
+
+  /** Keeps the seat counts in the table list right. */
+  announce() {
+    broadcast("lobby", { t: "holdem:tables", tables: listTables() });
   }
 
   /* ------------------------------------------------------------------ hands */
@@ -285,6 +335,7 @@ class Table {
   }
 
   async startHand() {
+    if (this.handRunning()) return;
     if (this.ready().length < 2) {
       this.phase = "waiting";
       this.push();
@@ -309,7 +360,7 @@ class Table {
     this.deck = shuffle(52, serverSeed, clientSeed, this.handNumber);
     this.deckAt = 0;
     this.board = [];
-    this.pots = [];
+    this.dead = [];
     this.lastResult = null;
     this.currentBet = 0;
     this.minRaise = this.bigBlind;
@@ -323,6 +374,7 @@ class Table {
       seat.allIn = false;
       seat.acted = false;
       seat.lastAction = null;
+      seat.handScore = null;
       seat.inHand = !seat.sittingOut && seat.stack > 0;
     }
 
@@ -352,9 +404,7 @@ class Table {
     // The big blind has already put in a full bet but has NOT acted — they get
     // the option to raise when action returns. `acted` stays false for exactly
     // that reason.
-    this.setActor(this.nextInHand(bbIndex));
-
-    this.push();
+    this.advance(bbIndex);
   }
 
   postBlind(seat, amount) {
@@ -377,17 +427,15 @@ class Table {
     return from;
   }
 
+  /** The next seat round the table that was dealt in and hasn't folded. */
   nextInHand(from) {
+    return this.nextWhere(from, (seat) => seat.inHand && !seat.folded);
+  }
+
+  nextWhere(from, test) {
     for (let step = 1; step <= this.maxSeats; step += 1) {
       const index = (from + step) % this.maxSeats;
-      const seat = this.seats[index];
-      if (seat && seat.inHand && !seat.folded && !seat.allIn) return index;
-    }
-    // Everyone left is all-in or folded.
-    for (let step = 1; step <= this.maxSeats; step += 1) {
-      const index = (from + step) % this.maxSeats;
-      const seat = this.seats[index];
-      if (seat && seat.inHand && !seat.folded) return index;
+      if (this.seats[index] && test(this.seats[index])) return index;
     }
     return from;
   }
@@ -403,8 +451,12 @@ class Table {
       // rather than the stack.
       const seat = this.seats[this.actor];
       if (!seat) return;
-      if (seat.bet === this.currentBet) this.act(seat.userId, { action: "check" });
-      else this.act(seat.userId, { action: "fold" });
+      const missed = seat.missedTurns + 1;
+      this.act(seat.userId, { action: seat.bet === this.currentBet ? "check" : "fold" });
+      seat.missedTurns = missed;
+      // They have walked away. Without this an empty chair holds up every hand and keeps
+      // paying blinds until its stack is gone.
+      if (missed >= MAX_MISSED_TURNS) void this.stand(seat.userId);
     }, ACTION_MS);
   }
 
@@ -413,9 +465,10 @@ class Table {
   act(userId, message) {
     const seat = this.seats[this.actor];
     if (!seat || seat.userId !== userId) return;
-    if (this.phase === "waiting" || this.phase === "showdown") return;
+    if (!this.handRunning() || this.phase === "runout") return;
 
     const toCall = this.currentBet - seat.bet;
+    const refuse = (text) => sendToUser(userId, { t: "error", message: text });
 
     switch (message.action) {
       case "fold":
@@ -428,7 +481,7 @@ class Table {
         // converting it to a call would put chips in that the player did not
         // agree to.
         if (toCall > 0) {
-          send(null, { t: "error", message: "Cannot check facing a bet." });
+          refuse("You can't check. There's a bet to call.");
           return;
         }
         seat.lastAction = "check";
@@ -451,7 +504,17 @@ class Table {
         const target = Math.floor(Number(message.to));
         const maximum = seat.bet + seat.stack;
 
-        if (!Number.isFinite(target) || target <= this.currentBet) return;
+        if (!Number.isFinite(target) || target <= this.currentBet || maximum <= this.currentBet) {
+          refuse("A raise has to be more than the current bet.");
+          return;
+        }
+
+        // Still marked as having acted means the last raise was an all-in for less than a full
+        // raise. That can be called, but it doesn't reopen the betting.
+        if (seat.acted) {
+          refuse("That all-in was less than a full raise, so you can only call or fold.");
+          return;
+        }
 
         // A raise must be at least the size of the last one, EXCEPT when the
         // player is going all-in for less — which is legal and does not reopen
@@ -460,26 +523,25 @@ class Table {
         const allIn = target >= maximum;
         const amountTarget = allIn ? maximum : target;
 
-        if (!allIn && amountTarget < minimumTarget) return;
+        if (!allIn && amountTarget < minimumTarget) {
+          refuse(`The smallest raise is to ${minimumTarget.toLocaleString("en-US")}.`);
+          return;
+        }
 
         const put = amountTarget - seat.bet;
         seat.stack -= put;
         seat.bet = amountTarget;
         seat.committed += put;
         if (seat.stack === 0) seat.allIn = true;
-        seat.lastAction = "raise";
+        seat.lastAction = this.currentBet === 0 ? "bet" : "raise";
 
-        if (amountTarget > this.currentBet) {
-          const increment = amountTarget - this.currentBet;
-          // Only a FULL raise reopens the action.
-          if (increment >= this.minRaise) {
-            this.minRaise = increment;
-            for (const other of this.actionable()) {
-              if (other.index !== seat.index) other.acted = false;
-            }
-          }
-          this.currentBet = amountTarget;
+        const increment = amountTarget - this.currentBet;
+        // Only a FULL raise reopens the action.
+        if (increment >= this.minRaise) {
+          this.minRaise = increment;
+          for (const other of this.actionable()) other.acted = false;
         }
+        this.currentBet = amountTarget;
         break;
       }
 
@@ -488,10 +550,12 @@ class Table {
     }
 
     seat.acted = true;
-    this.advance();
+    seat.missedTurns = 0;
+    this.advance(seat.index);
   }
 
-  advance() {
+  /** Moves the hand on from a seat: to the next player who has to act, or to the next street. */
+  advance(from) {
     clearTimeout(this.timer);
 
     // Everyone folded but one — the hand is over without a showdown.
@@ -500,13 +564,18 @@ class Table {
       return;
     }
 
-    const pending = this.actionable().filter(
-      (seat) => !seat.acted || seat.bet !== this.currentBet,
-    );
+    // Someone has to act if they face a bet, or if they haven't acted yet and there is someone
+    // left who could answer. A lone player against all-ins has nothing to decide, and neither
+    // does a table where the blinds put everyone all in.
+    const alone = this.actionable().length === 1;
+    const mustAct = (seat) =>
+      seat.inHand &&
+      !seat.folded &&
+      !seat.allIn &&
+      (seat.bet < this.currentBet || (!seat.acted && !alone));
 
-    if (pending.length > 0) {
-      const from = this.actor;
-      this.setActor(this.nextInHand(from));
+    if (this.seated().some(mustAct)) {
+      this.setActor(this.nextWhere(from, mustAct));
       this.push();
       return;
     }
@@ -521,42 +590,43 @@ class Table {
     this.minRaise = this.bigBlind;
     for (const seat of this.seated()) seat.acted = false;
 
-    // Nobody left who can bet: run the remaining board out and show down.
-    if (this.actionable().length <= 1) {
-      while (this.board.length < 5) {
-        this.draw(); // burn
-        this.board.push(this.draw());
-      }
-      this.phase = "river";
+    if (this.phase === "river") {
       void this.finish(true);
       return;
     }
 
-    switch (this.phase) {
-      case "preflop":
-        this.draw(); // burn
-        this.board.push(this.draw(), this.draw(), this.draw());
-        this.phase = "flop";
-        break;
-      case "flop":
-        this.draw();
-        this.board.push(this.draw());
-        this.phase = "turn";
-        break;
-      case "turn":
-        this.draw();
-        this.board.push(this.draw());
-        this.phase = "river";
-        break;
-      case "river":
-        void this.finish(true);
-        return;
+    // Nobody left who can bet against anyone: turn the hands over and deal the rest of the board
+    // one street at a time, so an all-in is something you get to watch.
+    if (this.actionable().length <= 1) {
+      this.phase = "runout";
+      this.actor = null;
+      this.push();
+      this.timer = setTimeout(() => this.runOut(), RUNOUT_MS);
+      return;
     }
+
+    this.dealStreet();
+    this.phase = { 3: "flop", 4: "turn", 5: "river" }[this.board.length];
 
     // Post-flop, action starts left of the button — including heads-up, where
     // that is the big blind rather than the button.
-    this.setActor(this.nextInHand(this.button));
+    this.advance(this.button);
+  }
+
+  dealStreet() {
+    this.draw(); // burn
+    const cards = this.board.length === 0 ? 3 : 1;
+    for (let i = 0; i < cards; i += 1) this.board.push(this.draw());
+  }
+
+  runOut() {
+    if (this.board.length >= 5) {
+      void this.finish(true);
+      return;
+    }
+    this.dealStreet();
     this.push();
+    this.timer = setTimeout(() => this.runOut(), RUNOUT_MS);
   }
 
   /* -------------------------------------------------------------- settlement */
@@ -564,8 +634,38 @@ class Table {
   async finish(showdown) {
     clearTimeout(this.timer);
     this.phase = "showdown";
+    this.actor = null;
 
-    const pots = buildPots(this.seated().filter(Boolean));
+    const contributions = [
+      ...this.seated().map((seat) => ({
+        index: seat.index,
+        committed: seat.committed,
+        folded: seat.folded || !seat.inHand,
+      })),
+      ...this.dead,
+    ].sort((a, b) => b.committed - a.committed);
+
+    // The part of a bet nobody matched was never at risk, so it goes back before the pots are
+    // built. It used to be raked and announced as a second "win".
+    const [top, second] = contributions;
+    const uncalled = top && !top.folded ? top.committed - (second?.committed ?? 0) : 0;
+    if (uncalled > 0) {
+      top.committed -= uncalled;
+      const seat = this.seats[top.index];
+      seat.stack += uncalled;
+      seat.committed -= uncalled;
+    }
+
+    // When everyone else has folded or left, the last player takes it all, also if they hadn't
+    // put anything in yet.
+    const pots = showdown
+      ? buildPots(contributions)
+      : [
+          {
+            amount: contributions.reduce((sum, entry) => sum + entry.committed, 0),
+            eligible: this.live().map((seat) => seat.index),
+          },
+        ];
     const total = pots.reduce((sum, pot) => sum + pot.amount, 0);
 
     // NO FLOP, NO DROP. A hand that ends preflop is not raked — otherwise the
@@ -576,25 +676,28 @@ class Table {
       ? Math.min(Math.floor((total * this.rakeBp) / 10_000), this.rakeCap)
       : 0;
 
-    const winners = [];
+    /** seat index -> what they won, across every pot. */
+    const winnings = new Map();
     const shown = [];
 
     if (showdown) {
       for (const seat of this.live()) {
         const result = evaluate([...seat.cards, ...this.board]);
-        seat.handName = result.name;
         seat.handScore = result.score;
         shown.push({ seat: seat.index, username: seat.username, cards: seat.cards, hand: result.name, best: result.best });
       }
     }
 
-    // Rake comes off the main pot first, proportionally, so a side pot that a
-    // short stack wins is not charged the whole table's rake.
+    // Every pot pays its share of the rake, so a side pot that a short stack wins is not charged
+    // the whole table's. The last one takes what rounding left over: otherwise the hand record
+    // says more was raked than the players paid.
     let rakeLeft = rake;
 
     for (const pot of pots) {
-      const share = total > 0 ? Math.floor((rake * pot.amount) / total) : 0;
-      const potRake = Math.min(share, rakeLeft, pot.amount);
+      const potRake =
+        pot === pots[pots.length - 1]
+          ? Math.min(rakeLeft, pot.amount)
+          : Math.floor((rake * pot.amount) / total);
       rakeLeft -= potRake;
 
       const prize = pot.amount - potRake;
@@ -604,13 +707,14 @@ class Table {
 
       if (contenders.length === 0) continue;
 
-      let best;
-      if (showdown) {
-        const top = Math.max(...contenders.map((seat) => seat.handScore));
-        best = contenders.filter((seat) => seat.handScore === top);
-      } else {
-        best = [contenders[0]];
-      }
+      const topScore = Math.max(...contenders.map((seat) => seat.handScore ?? 0));
+      const best = showdown
+        ? contenders.filter((seat) => seat.handScore === topScore)
+        : [contenders[0]];
+
+      // Seats left of the button come first, which is who gets an odd chip.
+      const fromButton = (seat) => (seat.index - this.button - 1 + this.maxSeats) % this.maxSeats;
+      best.sort((a, b) => fromButton(a) - fromButton(b));
 
       // A split pot divides evenly; the odd chip goes to the first player left
       // of the button, which is the standard rule and beats dropping it.
@@ -624,14 +728,22 @@ class Table {
           remainder -= 1;
         }
         seat.stack += won;
-        winners.push({
-          seat: seat.index,
-          username: seat.username,
-          amount: won,
-          hand: showdown ? seat.handName : null,
-        });
+        winnings.set(seat.index, (winnings.get(seat.index) ?? 0) + won);
       }
     }
+
+    const winners = [...winnings].map(([index, amount]) => ({
+      seat: index,
+      username: this.seats[index].username,
+      amount,
+      hand: shown.find((entry) => entry.seat === index)?.hand ?? null,
+    }));
+
+    for (const seat of this.seated()) {
+      seat.committed = 0;
+      seat.bet = 0;
+    }
+    this.dead = [];
 
     this.lastResult = { winners, shown, pot: total, rake, board: [...this.board] };
 
@@ -639,12 +751,20 @@ class Table {
     // ledger rows are written here — the ledger records buy-ins and cash-outs,
     // which is where chips actually cross the boundary between a balance and a
     // stack.
+    // Taken now, because the seats can change while this waits for the database.
+    const stacks = this.seated().map((seat) => ({
+      rowId: seat.rowId,
+      seat: seat.index,
+      username: seat.username,
+      stack: seat.stack,
+    }));
+
     try {
-      await sql.begin(async (tx) => {
-        for (const seat of this.seated()) {
+      await persist(async (tx) => {
+        for (const seat of stacks) {
           await tx`
             update poker_seats set stack = ${seat.stack}
-             where table_id = ${this.id} and user_id = ${seat.userId}
+             where id = ${seat.rowId}
           `;
         }
 
@@ -654,7 +774,7 @@ class Table {
           values (${this.id}, ${this.handNumber}, ${this.hand.serverSeed},
                   ${this.hand.serverSeedHash}, ${this.hand.clientSeed}, ${this.hand.nonce},
                   ${tx.json(this.board)},
-                  ${tx.json({ winners, shown, showdown, seats: this.seated().map((s) => ({ seat: s.index, username: s.username, stack: s.stack })) })},
+                  ${tx.json({ winners, shown, showdown, seats: stacks.map(({ seat, username, stack }) => ({ seat, username, stack })) })},
                   ${total}, ${rake})
         `;
       });
@@ -665,14 +785,14 @@ class Table {
     this.push();
 
     this.timer = setTimeout(() => {
-      // Anyone who busted is stood up automatically — a seat with no chips
-      // blocks the table and cannot be dealt in.
-      for (const seat of this.seated()) {
-        if (seat.stack <= 0) void this.stand(seat.userId);
-      }
-
       this.phase = "waiting";
-      for (const seat of this.seated()) seat.inHand = false;
+      for (const seat of this.seated()) {
+        seat.inHand = false;
+        seat.cards = [];
+        // Anyone who busted is stood up automatically: a seat with no chips
+        // blocks the table and cannot be dealt in.
+        if (seat.stack <= 0 || seat.leaving) void this.stand(seat.userId);
+      }
 
       if (this.ready().length >= 2) void this.startHand();
       else this.push();
@@ -692,6 +812,16 @@ class Table {
     const showdownCards = new Map(
       (this.lastResult?.shown ?? []).map((entry) => [entry.seat, entry]),
     );
+    // Everyone still in is all in, so there's nothing left to hide. Hands are turned over
+    // before the rest of the board, as they are at a real table.
+    if (this.phase === "runout") {
+      for (const seat of this.live()) showdownCards.set(seat.index, { cards: seat.cards });
+    }
+
+    const handSoFar = (seat) =>
+      seat.inHand && !seat.folded && this.board.length >= 3
+        ? evaluate([...seat.cards, ...this.board]).name
+        : null;
 
     return {
       t: "holdem:state",
@@ -707,8 +837,13 @@ class Table {
       currentBet: this.currentBet,
       minRaise: this.minRaise,
       actor: this.actor,
-      actionDeadline: this.phase === "showdown" || this.phase === "waiting" ? null : this.actionDeadline,
-      pot: this.seated().reduce((sum, seat) => sum + seat.committed, 0),
+      // Time left rather than a clock time: the player's clock can be minutes off.
+      endsIn: this.actor === null ? null : Math.max(0, this.actionDeadline - Date.now()),
+      // After the hand the chips are with the winner, but the table still shows what was won.
+      pot:
+        this.phase === "showdown"
+          ? (this.lastResult?.pot ?? 0)
+          : [...this.seated(), ...this.dead].reduce((sum, entry) => sum + entry.committed, 0),
       handNumber: this.handNumber,
       // The commitment for the hand in progress. The seed itself only appears
       // in `lastResult` once the hand is complete.
@@ -734,11 +869,14 @@ class Table {
           allIn: seat.allIn,
           sittingOut: seat.sittingOut,
           lastAction: seat.lastAction,
+          leaving: seat.leaving,
           inHand: seat.inHand,
+          // False after an all-in for less than a full raise: call or fold only.
+          canRaise: !seat.acted,
           cardCount: seat.cards.length,
           // The ONLY two ways a hole card reaches a client.
           cards: mine ? seat.cards : (exposed?.cards ?? null),
-          hand: exposed?.hand ?? (mine && seat.handName) ?? null,
+          hand: exposed?.hand ?? (mine || exposed ? handSoFar(seat) : null),
         };
       }),
     };
@@ -921,6 +1059,11 @@ function startReaper() {
       }
     }
   }, 60_000);
+}
+
+/** Gives up this player's seats, for someone who has been disconnected too long. */
+export function leaveAll(userId) {
+  for (const table of tables.values()) void table.stand(userId);
 }
 
 export async function start() {

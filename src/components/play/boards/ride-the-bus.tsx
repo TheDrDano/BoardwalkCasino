@@ -29,7 +29,7 @@ type State = {
   odds: Odds | null;
 };
 
-export function RideTheBusBoard({ result, round, busy, act }: BoardProps) {
+export function RideTheBusBoard({ result, revealing, round, busy, act }: BoardProps) {
   const state = round?.state as State | undefined;
   const settled = result?.detail as
     | { drawn: number[]; history: State["history"]; busted: boolean; stagesCleared: number }
@@ -37,7 +37,8 @@ export function RideTheBusBoard({ result, round, busy, act }: BoardProps) {
 
   const drawn = state?.drawn ?? settled?.drawn ?? [];
   const history = state?.history ?? settled?.history ?? [];
-  const stage = state?.stage ?? 4;
+  // The last card of a lost ride stays neutral until it has been turned over.
+  const cleared = state ? state.stage : revealing ? 0 : (settled?.stagesCleared ?? 0);
   const odds = state?.odds ?? null;
 
   /** Renders one answer button with its true count and price. */
@@ -95,9 +96,9 @@ export function RideTheBusBoard({ result, round, busy, act }: BoardProps) {
       {/* ------------------------------------------------------- the ladder */}
       <div className="flex justify-center gap-1.5">
         {STAGES.map((s, index) => {
-          const done = index < stage;
-          const current = index === stage && Boolean(round);
-          const lost = settled?.busted && index === history.length - 1;
+          const done = index < cleared;
+          const current = index === cleared && Boolean(round);
+          const lost = !round && !revealing && Boolean(settled?.busted) && index === cleared;
 
           return (
             <div
@@ -126,7 +127,7 @@ export function RideTheBusBoard({ result, round, busy, act }: BoardProps) {
       <div className="flex justify-center gap-2">
         {[0, 1, 2, 3].map((index) => (
           <PlayingCard
-            key={index}
+            key={`${index}:${drawn[index] ?? "slot"}`}
             card={drawn[index] ?? null}
             size="lg"
             dealt={drawn[index] !== undefined}
@@ -194,11 +195,11 @@ export function RideTheBusBoard({ result, round, busy, act }: BoardProps) {
               {odds.total} cards left. Equal ranks lose on stages two and three.
             </p>
           </>
-        ) : settled ? (
-          <p className="text-center text-sm font-black text-ink">
+        ) : revealing ? null : settled ? (
+          <p className={cn("text-center text-lg font-black", settled.busted ? "text-berry" : "text-grass")}>
             {settled.busted
-              ? `Fell off at stage ${settled.stagesCleared + 1}.`
-              : `Cleared ${settled.stagesCleared} of 4.`}
+              ? `Thrown off at question ${settled.stagesCleared + 1}`
+              : `Banked after ${settled.stagesCleared} of 4`}
           </p>
         ) : (
           <p className="text-center text-xs leading-relaxed text-ink-faint">

@@ -85,13 +85,16 @@ export const toChips = (credits) => credits / CREDITS_PER_CHIP;
  * supposed to have. Half a credit is 1/200th of a chip; nobody notices the
  * floor, and the books stay honest.
  *
+ * The epsilon only undoes floating-point error: 11 * (15 / 11) is 14.999999999999998, and
+ * 100 * 1.15 is 114.99999999999999. Without it, those paid a whole token too little.
+ *
  * @param {number} stakeCredits
  * @param {number} multiplier
  * @returns {number} credits
  */
 export function applyMultiplier(stakeCredits, multiplier) {
   if (!Number.isFinite(multiplier) || multiplier <= 0) return 0;
-  return Math.floor(stakeCredits * multiplier);
+  return Math.floor(stakeCredits * multiplier + 1e-6);
 }
 
 /**

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useRealtime } from "@/components/realtime-provider";
 import { Button, Panel } from "@/components/ui";
+import { api, messageOf } from "@/lib/api";
 import { formatChips } from "@shared/chips.mjs";
 
 type Fairness = { serverSeedHash: string; clientSeed: string; nonce: number };
@@ -37,19 +38,15 @@ export function SeedControls({
     setBusy(true);
     setMessage(null);
     try {
-      const response = await fetch("/api/me", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rotate-seed", clientSeed: clientSeed.trim() || undefined }),
-      });
-      const data = await response.json();
-      if (response.ok) {
-        setActive(data.active);
-        setRevealed(data.revealed);
-        setClientSeed("");
-      } else {
-        setMessage(data.error ?? "Could not rotate.");
-      }
+      const data = await api<{ active: Fairness; revealed: Fairness & { serverSeed: string } }>(
+        "/api/me",
+        { body: { action: "rotate-seed", clientSeed: clientSeed.trim() || undefined } },
+      );
+      setActive(data.active);
+      setRevealed(data.revealed);
+      setClientSeed("");
+    } catch (error) {
+      setMessage(messageOf(error));
     } finally {
       setBusy(false);
     }
@@ -59,22 +56,19 @@ export function SeedControls({
     setBusy(true);
     setMessage(null);
     try {
-      const response = await fetch("/api/me", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "bonus" }),
-      });
-      const data = await response.json();
+      const data = await api<any>("/api/me", { body: { action: "bonus" } });
       if (data.ok) {
         setBalance(data.balance);
-        setMessage(`Claimed ${formatChips(data.amount)} chips.`);
+        setMessage(`${formatChips(data.amount)} tokens added.`);
       } else {
         setMessage(
           data.reason === "too-rich"
-            ? "The bonus is for players who have run low — spend some first."
+            ? "The bonus is for players who have run low."
             : "Already claimed today. Come back tomorrow.",
         );
       }
+    } catch (error) {
+      setMessage(messageOf(error));
     } finally {
       setBusy(false);
     }

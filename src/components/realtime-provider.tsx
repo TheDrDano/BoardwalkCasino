@@ -69,15 +69,17 @@ const backoffFor = (attempt: number) =>
 
 export function RealtimeProvider({
   children,
-  signedIn,
-  initialBalance = 0,
-  initialWagered = 0,
+  userId,
+  initialBalance,
+  initialWagered,
 }: {
   children: ReactNode;
-  signedIn: boolean;
-  initialBalance?: number;
-  initialWagered?: number;
+  /** Null while signed out, and until the session has loaded. */
+  userId: string | null;
+  initialBalance: number;
+  initialWagered: number;
 }) {
+  const signedIn = userId !== null;
   const [status, setStatus] = useState<RealtimeValue["status"]>(
     signedIn ? "connecting" : "closed",
   );
@@ -85,6 +87,13 @@ export function RealtimeProvider({
   const [balance, setBalance] = useState(initialBalance);
   const [totalWagered, setWagered] = useState(initialWagered);
   const [online, setOnline] = useState(0);
+
+  // The session arrives after the page does.
+  useEffect(() => {
+    setBalance(initialBalance);
+    setWagered(initialWagered);
+    setStatus(userId === null ? "closed" : "connecting");
+  }, [userId, initialBalance, initialWagered]);
 
   const socketRef = useRef<WebSocket | null>(null);
   const attemptRef = useRef(0);
@@ -109,12 +118,8 @@ export function RealtimeProvider({
     const connect = () => {
       if (closedRef.current) return;
 
-      // Same origin by default — Caddy routes /ws to the realtime container, so
-      // there is no second hostname to configure and no CORS to get wrong.
-      const configured = process.env.NEXT_PUBLIC_REALTIME_URL;
-      const url =
-        configured ||
-        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+      // Same address as the page. The Worker passes it on to the realtime service at home.
+      const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
       setStatus("connecting");
 
@@ -204,7 +209,7 @@ export function RealtimeProvider({
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [signedIn]);
+  }, [signedIn, userId]);
 
   const subscribe = useCallback(
     (channel: string, handler: Handler) => {

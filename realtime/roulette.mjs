@@ -3,33 +3,25 @@ import { sql } from "./db.mjs";
 import { broadcast, pushWallet, pushFeed, send } from "./hub.mjs";
 import { credit, debit, InsufficientFunds, recordBet } from "./wallet.mjs";
 import { hasUnlock, UNLOCKS } from "../shared/levels.mjs";
+import {
+  coversFor,
+  MAX_BETS,
+  mergeBets,
+  pocketColor,
+  POCKETS,
+  settleSpin,
+  totalStaked,
+} from "../shared/roulette.mjs";
 
 /**
- * Live Roulette — one wheel, one spin, everybody's chips on the same felt.
+ * Live Roulette: one wheel, one spin, everybody's chips on the same felt.
  *
- * The bet grid and the payouts are IDENTICAL to the solo game. That is not a
- * coincidence to be maintained by hand: `settleSpin` in
- * src/server/games/roulette.ts is the reference implementation, and the payout
- * table below is a transcription of it for this process, which cannot import
- * TypeScript.
- *
- * If the two ever disagree, the same bet pays differently depending on which
- * page you placed it from, and the only way anyone finds out is a player
- * comparing screenshots.
+ * The layout and the payouts come from shared/roulette.mjs, the same file the solo game uses.
  */
 
 const BETTING_MS = 20_000;
 const SPIN_MS = 8_000;
 const RESULT_MS = 5_000;
-
-const POCKETS = 37;
-
-const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
-
-export const WHEEL_ORDER = [
-  0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14,
-  31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
-];
 
 const GENESIS = "boardwalk-roulette-genesis";
 
@@ -42,50 +34,6 @@ const state = {
   history: [],
   timer: null,
 };
-
-/* -------------------------------------------------------------------------- */
-/* Bet resolution — mirrors src/server/games/roulette.ts                       */
-/* -------------------------------------------------------------------------- */
-
-function resolveBet(bet) {
-  const range = (from, count) => Array.from({ length: count }, (_, i) => i + from);
-
-  switch (bet.type) {
-    case "straight":
-      return { covers: bet.numbers.slice(0, 1), multiplier: 36 };
-    case "split":
-      return { covers: bet.numbers.slice(0, 2), multiplier: 18 };
-    case "street":
-      return { covers: bet.numbers.slice(0, 3), multiplier: 12 };
-    case "corner":
-      return { covers: bet.numbers.slice(0, 4), multiplier: 9 };
-    case "sixline":
-      return { covers: bet.numbers.slice(0, 6), multiplier: 6 };
-    case "column":
-      return { covers: range(1, 36).filter((n) => (n - 1) % 3 === (bet.index ?? 0)), multiplier: 3 };
-    case "dozen":
-      return { covers: range((bet.index ?? 0) * 12 + 1, 12), multiplier: 3 };
-    case "red":
-      return { covers: [...RED], multiplier: 2 };
-    case "black":
-      return { covers: range(1, 36).filter((n) => !RED.has(n)), multiplier: 2 };
-    case "odd":
-      return { covers: range(1, 36).filter((n) => n % 2 === 1), multiplier: 2 };
-    case "even":
-      return { covers: range(1, 36).filter((n) => n % 2 === 0), multiplier: 2 };
-    case "low":
-      return { covers: range(1, 18), multiplier: 2 };
-    case "high":
-      return { covers: range(19, 18), multiplier: 2 };
-    default:
-      return { covers: [], multiplier: 0 };
-  }
-}
-
-const VALID_TYPES = new Set([
-  "straight", "split", "street", "corner", "sixline",
-  "column", "dozen", "red", "black", "odd", "even", "low", "high",
-]);
 
 /* -------------------------------------------------------------------------- */
 /* View                                                                        */
@@ -115,9 +63,10 @@ export function snapshot(userId = null) {
       (state.phase === "betting" ? BETTING_MS : state.phase === "spinning" ? SPIN_MS : RESULT_MS) -
         (Date.now() - state.startedAt),
     ),
-    pocket: state.phase === "result" ? state.round?.pocket : null,
+    // Known to everyone from the moment the ball is released, so someone who joins in the
+    // middle of a spin sees the same wheel as the rest of the table.
+    pocket: state.phase === "betting" ? null : (state.round?.pocket ?? null),
     serverSeed: state.phase === "result" ? state.round?.serverSeed : null,
-    wheelIndex: state.phase === "result" ? WHEEL_ORDER.indexOf(state.round.pocket) : null,
     players: playerList(),
     history: state.history,
     // The caller's own chips on the felt, so a reconnect redraws them.
@@ -174,8 +123,8 @@ function spin() {
   // than each one guessing and snapping.
   broadcast("roulette", {
     t: "roulette:spin",
+    roundId: state.round.id,
     pocket: state.round.pocket,
-    wheelIndex: WHEEL_ORDER.indexOf(state.round.pocket),
     durationMs: SPIN_MS,
   });
 
@@ -193,17 +142,7 @@ async function settle() {
   let totalPaid = 0;
 
   for (const [userId, entry] of state.players) {
-    let stake = 0;
-    let ret = 0;
-
-    const results = entry.bets.map((bet) => {
-      const { covers, multiplier } = resolveBet(bet);
-      const won = covers.includes(pocket);
-      const payout = won ? Math.floor(bet.amount * multiplier) : 0;
-      stake += bet.amount;
-      ret += payout;
-      return { ...bet, won, payout };
-    });
+    const { totalStake: stake, totalReturn: ret, results } = settleSpin(entry.bets, pocket);
 
     totalWagered += stake;
     totalPaid += ret;
@@ -218,7 +157,7 @@ async function settle() {
           payout: ret,
           detail: {
             pocket,
-            color: pocket === 0 ? "green" : RED.has(pocket) ? "red" : "black",
+            color: pocketColor(pocket),
             bets: results,
           },
           roundId,
@@ -240,7 +179,7 @@ async function settle() {
         game: "live-roulette",
         username: entry.username,
         avatarHue: entry.avatarHue,
-    avatarKey: entry.avatarKey,
+        avatarKey: entry.avatarKey,
         stake,
         multiplier: stake > 0 ? ret / stake : 0,
         payout: ret,
@@ -260,7 +199,7 @@ async function settle() {
   `;
 
   state.history = [
-    { roundId, pocket, color: pocket === 0 ? "green" : RED.has(pocket) ? "red" : "black" },
+    { roundId, pocket, color: pocketColor(pocket) },
     ...state.history,
   ].slice(0, 25);
 
@@ -288,55 +227,62 @@ async function settle() {
 
 export async function placeBets(clientId, user, incoming) {
   if (state.phase !== "betting") {
-    send(clientId, { t: "error", message: "Betting is closed — wait for the next spin." });
+    send(clientId, { t: "roulette:refused", message: "Betting is closed. Wait for the next spin." });
     return;
   }
 
   if (!hasUnlock(user.totalWagered, "liveRounds", user.levelOverride)) {
     send(clientId, {
-      t: "error",
+      t: "roulette:refused",
       message: `Live Roulette unlocks at level ${UNLOCKS.liveRounds}.`,
     });
     return;
   }
 
-  if (!Array.isArray(incoming) || incoming.length === 0 || incoming.length > 40) {
-    send(clientId, { t: "error", message: "Invalid bets." });
+  if (!Array.isArray(incoming) || incoming.length === 0 || incoming.length > MAX_BETS) {
+    send(clientId, { t: "roulette:refused", message: "Place at least one chip." });
     return;
   }
 
-  const cleaned = [];
-  let total = 0;
-
+  const bets = [];
   for (const raw of incoming) {
-    if (!VALID_TYPES.has(raw?.type)) {
-      send(clientId, { t: "error", message: "Invalid bet type." });
+    const bet = {
+      type: String(raw?.type ?? ""),
+      numbers: Array.isArray(raw?.numbers) ? raw.numbers.map(Number).slice(0, 6) : [],
+      index: raw?.index == null ? undefined : Number(raw.index),
+      amount: Number(raw?.amount),
+    };
+    if (coversFor(bet) === null || !Number.isSafeInteger(bet.amount) || bet.amount <= 0) {
+      send(clientId, { t: "roulette:refused", message: "That is not a spot on the layout." });
       return;
     }
-    const amount = Math.floor(Number(raw.amount));
-    if (!Number.isInteger(amount) || amount <= 0) {
-      send(clientId, { t: "error", message: "Invalid stake." });
-      return;
-    }
-    const numbers = Array.isArray(raw.numbers)
-      ? raw.numbers.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 36).slice(0, 6)
-      : [];
-
-    cleaned.push({ type: raw.type, numbers, index: raw.index ?? undefined, amount });
-    total += amount;
+    bets.push(bet);
   }
+
+  const cleaned = mergeBets(bets);
+  const total = totalStaked(cleaned);
+  const round = state.round;
+  const roundId = round.id;
 
   const [config] = await sql`select enabled, min_bet, max_bet from game_configs where key = 'live-roulette'`;
   if (!config?.enabled) {
-    send(clientId, { t: "error", message: "The table is closed." });
+    send(clientId, { t: "roulette:refused", message: "The table is closed." });
     return;
   }
-  if (total < Number(config.min_bet) || total > Number(config.max_bet)) {
-    send(clientId, { t: "error", message: "Total stake is outside the table limits." });
+  // The limit is per spin. Checking each confirmation on its own let you pass it by confirming
+  // several times.
+  const already = state.players.get(user.id)?.total ?? 0;
+  if (already + total < Number(config.min_bet) || already + total > Number(config.max_bet)) {
+    send(clientId, {
+      t: "roulette:refused",
+      message: `The table takes ${Number(config.min_bet).toLocaleString("en-US")} to ${Number(config.max_bet).toLocaleString("en-US")} tokens per spin.`,
+    });
     return;
   }
-
-  const roundId = state.round.id;
+  if (state.phase !== "betting" || state.round !== round) {
+    send(clientId, { t: "roulette:refused", message: "Too late for this spin." });
+    return;
+  }
 
   try {
     // Chips leave the balance the moment they are placed on the felt, exactly
@@ -355,17 +301,17 @@ export async function placeBets(clientId, user, incoming) {
     });
   } catch (error) {
     if (error instanceof InsufficientFunds) {
-      send(clientId, { t: "error", message: "Not enough chips." });
+      send(clientId, { t: "roulette:refused", message: "You don't have enough tokens." });
     } else {
       console.error("[roulette] bet failed", error);
-      send(clientId, { t: "error", message: "Could not place those bets." });
+      send(clientId, { t: "roulette:refused", message: "Those bets could not be placed. Try again." });
     }
     return;
   }
 
   const existing = state.players.get(user.id);
   if (existing) {
-    existing.bets.push(...cleaned);
+    existing.bets = mergeBets([...existing.bets, ...cleaned]);
     existing.total += total;
   } else {
     state.players.set(user.id, {
@@ -415,7 +361,7 @@ export async function start() {
   state.history = rows.map((row) => ({
     roundId: row.id,
     pocket: row.pocket,
-    color: row.pocket === 0 ? "green" : RED.has(row.pocket) ? "red" : "black",
+    color: pocketColor(row.pocket),
   }));
 
   await openBetting();

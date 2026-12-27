@@ -3,203 +3,189 @@
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
+import { pocketColor, WHEEL_ORDER } from "@shared/roulette.mjs";
 
 /**
- * The wheel, with a ball that actually rolls.
+ * The wheel. It turns one way while the ball runs the other way round the rim, slows down and
+ * drops into the winning pocket.
  *
- * ============================================================================
- * THE WHEEL AND THE BALL TURN IN OPPOSITE DIRECTIONS. THAT IS THE WHOLE TRICK.
- * ============================================================================
- *
- * A real roulette wheel spins one way and the croupier releases the ball the
- * other way around the rim. The ball then loses speed, drops off the track, and
- * settles into a pocket that is itself still moving. Spinning only the wheel and
- * parking a marker on the winning number — which is what most web roulette does
- * — reads as a slideshow, because nothing is ever *chasing* anything.
- *
- * So: the wheel rotates clockwise at a constant rate, the ball counter-rotates
- * faster and decelerates, and in the last phase it drops from the outer track to
- * the pocket ring. The landing angle is computed so that when both finish, the
- * ball is sitting over the winning pocket — which the SERVER decided before any
- * of this started.
- *
- * ============================================================================
- * THE ANIMATION NEVER DECIDES ANYTHING.
- * ============================================================================
- *
- * `pocket` is handed in already settled. Everything here is presentation, and if
- * the animation is interrupted, skipped, or the tab is backgrounded, the result
- * is unchanged. That separation is why the reduced-motion path below can simply
- * show the answer.
+ * The server has already decided the pocket. Nothing here can change it: if the animation is
+ * skipped or the tab is in the background, the result is the same.
  */
 
-/** The physical order of pockets on a European wheel, clockwise from zero. */
-export const WHEEL_ORDER = [
-  0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14,
-  31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
-];
-
-const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
-
 const SLICE = 360 / WHEEL_ORDER.length;
+const WHEEL_TURNS = 3;
+const BALL_TURNS = 8;
 
-export function pocketColor(pocket: number) {
-  return pocket === 0 ? "green" : RED.has(pocket) ? "red" : "black";
+/** Ball distance from the centre, as a share of the radius. */
+const RIM = 0.95;
+const POCKET = 0.63;
+
+const FILL = {
+  green: "var(--color-table-green)",
+  red: "var(--color-table-red)",
+  black: "var(--color-table-black)",
+};
+
+export type Spin = {
+  /** Different for every spin. The same number can win twice in a row. */
+  id: string;
+  pocket: number;
+  durationMs: number;
+};
+
+/** SVG coordinates on a 200x200 wheel. Zero degrees is straight up, and angles run clockwise. */
+function at(degrees: number, radius: number): [number, number] {
+  const radians = ((degrees - 90) * Math.PI) / 180;
+  return [100 + Math.cos(radians) * radius, 100 + Math.sin(radians) * radius];
+}
+
+const f = (n: number) => n.toFixed(2);
+
+function slicePath(index: number): string {
+  const from = index * SLICE;
+  const [x1, y1] = at(from, 96);
+  const [x2, y2] = at(from + SLICE, 96);
+  const [x3, y3] = at(from + SLICE, 52);
+  const [x4, y4] = at(from, 52);
+  return `M${f(x1)} ${f(y1)}A96 96 0 0 1 ${f(x2)} ${f(y2)}L${f(x3)} ${f(y3)}A52 52 0 0 0 ${f(x4)} ${f(y4)}Z`;
 }
 
 export function RouletteWheel({
-  pocket,
-  spinning,
-  durationMs = 8_000,
+  spin,
   size = 300,
+  idleLabel = "Place your bets",
 }: {
-  /** The winning pocket, or null while betting. Decided by the server. */
-  pocket: number | null;
-  /** True from the moment the spin starts until the result is shown. */
-  spinning: boolean;
-  durationMs?: number;
+  /** The current or last spin, or null before the first one. */
+  spin: Spin | null;
   size?: number;
+  idleLabel?: string;
 }) {
-  const [wheelAngle, setWheelAngle] = useState(0);
-  const [ballAngle, setBallAngle] = useState(0);
-  const [ballRadius, setBallRadius] = useState(0.86);
-  const [settled, setSettled] = useState(false);
+  const [wheel, setWheel] = useState(0);
+  const [ball, setBall] = useState({ angle: 0, radius: RIM });
+  const [landed, setLanded] = useState<string | null>(null);
 
-  // Kept across spins so the wheel carries on from where it stopped rather than
-  // snapping back to zero — a wheel that resets between rounds looks broken.
-  const wheelRef = useRef(0);
-  const reduced = useRef(false);
+  // Angles only ever grow (the wheel) or shrink (the ball), so each spin carries on from where
+  // the last one stopped instead of jumping back.
+  const angles = useRef({ wheel: 0, ball: 0 });
 
   useEffect(() => {
-    reduced.current =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }, []);
+    if (!spin) return;
 
-  useEffect(() => {
-    if (!spinning || pocket === null) return;
+    const wheelTo = angles.current.wheel + 360 * WHEEL_TURNS + Math.random() * 360;
+    // The middle of the pocket, not its edge.
+    const pocketAt = wheelTo + (WHEEL_ORDER.indexOf(spin.pocket) + 0.5) * SLICE;
+    const back = (((angles.current.ball - pocketAt) % 360) + 360) % 360;
+    const ballTo = angles.current.ball - back - 360 * BALL_TURNS;
+    angles.current = { wheel: wheelTo, ball: ballTo };
 
-    setSettled(false);
+    setWheel(wheelTo);
+    setBall({ angle: ballTo, radius: RIM });
 
-    // Where the pocket sits on the wheel, measured clockwise from the top.
-    const pocketIndex = WHEEL_ORDER.indexOf(pocket);
-    const pocketAngle = pocketIndex * SLICE;
-
-    if (reduced.current) {
-      // Reduced motion: no travel, just place both on the answer. The round is
-      // unaffected — the animation was never load-bearing.
-      setWheelAngle(0);
-      setBallAngle(-pocketAngle);
-      setBallRadius(0.62);
-      setSettled(true);
-      return;
-    }
-
-    // The wheel keeps turning clockwise through several revolutions.
-    const wheelTurns = 4;
-    const wheelEnd = wheelRef.current + 360 * wheelTurns;
-    wheelRef.current = wheelEnd;
-    setWheelAngle(wheelEnd);
-
-    // The ball goes the OTHER way, faster, and must finish over the pocket.
-    // Its final on-screen angle is the pocket's angle plus wherever the wheel
-    // ended up, negated for the opposite direction.
-    const ballTurns = 7;
-    setBallAngle(-(360 * ballTurns) + (wheelEnd % 360) + pocketAngle);
-
-    // Drop from the outer track into the pocket ring for the last third.
-    const drop = setTimeout(() => setBallRadius(0.62), durationMs * 0.62);
-    const done = setTimeout(() => setSettled(true), durationMs);
-
+    const drop = setTimeout(
+      () => setBall((current) => ({ ...current, radius: POCKET })),
+      spin.durationMs * 0.6,
+    );
+    const done = setTimeout(() => setLanded(spin.id), spin.durationMs);
     return () => {
       clearTimeout(drop);
       clearTimeout(done);
     };
-  }, [spinning, pocket, durationMs]);
+    // Keyed on the id alone: a new object for the same spin must not start it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spin?.id]);
 
-  const showResult = settled && pocket !== null;
+  const rolling = spin !== null && landed !== spin.id;
+  const duration = spin?.durationMs ?? 0;
 
   return (
-    <div className="relative mx-auto" style={{ width: size, height: size }}>
-      {/* ------------------------------------------------------ the wheel */}
-      <div
-        className="absolute inset-0 rounded-full border-[6px] border-sunshine-deep shadow-xl"
-        style={{
-          transform: `rotate(${wheelAngle}deg)`,
-          transition: spinning
-            ? `transform ${durationMs}ms cubic-bezier(0.12, 0.62, 0.16, 1)`
-            : "none",
-          background: `conic-gradient(${WHEEL_ORDER.map((number, index) => {
-            const color =
-              number === 0
-                ? "oklch(0.432 0.108 155)"
-                : RED.has(number)
-                  ? "oklch(0.522 0.208 27)"
-                  : "oklch(0.268 0.026 268)";
-            return `${color} ${index * SLICE}deg ${(index + 1) * SLICE}deg`;
-          }).join(", ")})`,
-        }}
-      >
-        {/* Pocket frets, so the ring reads as separated pockets rather than a
-            smooth colour wheel. */}
-        {WHEEL_ORDER.map((_, index) => (
-          <span
-            key={index}
-            className="absolute left-1/2 top-0 h-[18%] w-px origin-bottom bg-sunshine-deep/50"
-            style={{ transform: `rotate(${index * SLICE}deg)`, transformOrigin: `0 ${size / 2}px` }}
-          />
-        ))}
-      </div>
+    <div className="relative mx-auto shrink-0" style={{ width: size, height: size }}>
+      <div className="felt-rail absolute inset-0 rounded-full" />
 
-      {/* ------------------------------------------------------- the ball */}
-      {/* Rotating the CONTAINER and offsetting the ball inside it is what makes
-          the ball travel a circular path; animating x/y directly would need
-          per-frame trigonometry and a JS loop. */}
-      <div
-        className="pointer-events-none absolute inset-0"
+      <svg
+        viewBox="0 0 200 200"
+        className="absolute inset-[3%] h-[94%] w-[94%]"
         style={{
-          transform: `rotate(${ballAngle}deg)`,
-          transition: spinning
-            ? `transform ${durationMs}ms cubic-bezier(0.08, 0.55, 0.15, 1)`
-            : "none",
+          transform: `rotate(${wheel}deg)`,
+          transition: `transform ${duration}ms cubic-bezier(0.15, 0.6, 0.2, 1)`,
         }}
+        aria-hidden
       >
-        <span
-          className="absolute left-1/2 rounded-full bg-white shadow-md ring-1 ring-black/20"
+        <circle cx="100" cy="100" r="100" fill="var(--color-table-green-deep)" />
+        {WHEEL_ORDER.map((number, index) => {
+          const [x, y] = at((index + 0.5) * SLICE, 85);
+          return (
+            <g key={number}>
+              <path
+                d={slicePath(index)}
+                fill={FILL[pocketColor(number)]}
+                stroke="var(--color-sunshine)"
+                strokeWidth="0.7"
+              />
+              <text
+                x={x}
+                y={y}
+                fill="white"
+                fontSize="9.5"
+                fontWeight="800"
+                textAnchor="middle"
+                dominantBaseline="central"
+                transform={`rotate(${f((index + 0.5) * SLICE)} ${f(x)} ${f(y)})`}
+              >
+                {number}
+              </text>
+            </g>
+          );
+        })}
+        <circle cx="100" cy="100" r="74" fill="none" stroke="rgba(0,0,0,.28)" strokeWidth="0.8" />
+        <circle cx="100" cy="100" r="52" fill="var(--color-sunshine-deep)" />
+      </svg>
+
+      {/* The ball rides on a rotating layer, which is what makes its path a circle. */}
+      {spin ? (
+        <div
+          className="pointer-events-none absolute inset-[3%]"
+          data-testid="roulette-ball"
           style={{
-            width: size * 0.055,
-            height: size * 0.055,
-            marginLeft: -(size * 0.0275),
-            top: `${((1 - ballRadius) / 2) * 100}%`,
-            transition: `top ${durationMs * 0.38}ms cubic-bezier(0.4, 0, 0.6, 1)`,
+            transform: `rotate(${ball.angle}deg)`,
+            transition: `transform ${duration}ms cubic-bezier(0.12, 0.55, 0.18, 1)`,
           }}
-        />
-      </div>
-
-      {/* ------------------------------------------------------- the hub */}
-      <div className="absolute inset-[28%] flex items-center justify-center rounded-full border-4 border-sunshine-deep bg-paper shadow-inner">
-        {showResult ? (
+        >
           <span
+            className="absolute left-1/2 h-[5.5%] w-[5.5%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-md ring-1 ring-black/30"
+            style={{
+              top: `${50 - ball.radius * 50}%`,
+              transition: `top ${ball.radius === RIM ? 200 : duration * 0.34}ms cubic-bezier(0.5, 0, 0.6, 1.4)`,
+            }}
+          />
+        </div>
+      ) : null}
+
+      <div
+        className="absolute inset-[27%] flex items-center justify-center rounded-full border-4 border-sunshine-deep bg-paper text-center shadow-inner"
+        role="status"
+        aria-live="polite"
+      >
+        {spin && !rolling ? (
+          <span
+            key={spin.id}
             className={cn(
-              "tnum animate-pop flex h-14 w-14 items-center justify-center rounded-full text-2xl font-black text-white",
-              pocketColor(pocket) === "green"
-                ? "bg-table-green"
-                : pocketColor(pocket) === "red"
-                  ? "bg-table-red"
-                  : "bg-table-black",
+              "tnum animate-pop flex aspect-square w-[62%] items-center justify-center rounded-full text-3xl font-black text-white",
+              {
+                green: "bg-table-green",
+                red: "bg-table-red",
+                black: "bg-table-black",
+              }[pocketColor(spin.pocket)],
             )}
           >
-            {pocket}
+            {spin.pocket}
           </span>
         ) : (
-          <span className="text-xs font-black uppercase tracking-widest text-ink-faint">
-            {spinning ? "rolling" : "place bets"}
+          <span className="px-2 text-[11px] font-black uppercase leading-tight tracking-wide text-ink-faint">
+            {rolling ? "No more bets" : idleLabel}
           </span>
         )}
       </div>
-
-      {/* The marker the ball settles under. */}
-      <div className="absolute left-1/2 top-[-6px] h-5 w-3 -translate-x-1/2 rounded-b bg-ink shadow" />
     </div>
   );
 }

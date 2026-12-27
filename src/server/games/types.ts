@@ -99,6 +99,13 @@ export type InstantEngine<Input = unknown> = {
   stateful: false;
   /** Throws on invalid input; the route turns that into a 400. */
   parse(raw: unknown): Input;
+  /**
+   * What the bet costs, for games played by putting chips on a layout.
+   *
+   * There the chips ARE the stake, so whatever the client says the stake is gets ignored.
+   * Games without this are charged the amount in the request.
+   */
+  stakeOf?(input: Input): number;
   play(input: Input, rng: Rng, ctx: GameContext): InstantResult;
 };
 

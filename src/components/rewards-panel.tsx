@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
 import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
 import { Badge, Button, Chips, Panel } from "@/components/ui";
+import { api, messageOf } from "@/lib/api";
 import { CREDITS_PER_CHIP } from "@shared/chips.mjs";
 import { cn } from "@/lib/utils";
 
@@ -84,10 +85,9 @@ export function RewardsPanel() {
   const [now, setNow] = useState(Date.now());
 
   const load = useCallback(() => {
-    fetch("/api/rewards")
-      .then((response) => response.json())
+    api<Data>("/api/rewards")
       .then(setData)
-      .catch(() => setError("Could not load rewards."));
+      .catch((problem) => setError(messageOf(problem)));
   }, []);
 
   useEffect(load, [load]);
@@ -111,15 +111,10 @@ export function RewardsPanel() {
     setReward(null);
 
     try {
-      const response = await fetch("/api/rewards", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "cache" }),
-      });
-      const result = await response.json();
+      const result = await api<any>("/api/rewards", { body: { action: "cache" } });
 
       if (!result.ok) {
-        setError("Not ready yet — check the timer.");
+        setError("Not ready yet. Check the timer.");
         load();
         return;
       }
@@ -131,8 +126,8 @@ export function RewardsPanel() {
       setReward(result);
       setBalance(result.balance);
       load();
-    } catch {
-      setError("Something went wrong.");
+    } catch (problem) {
+      setError(messageOf(problem));
     } finally {
       setOpening(false);
     }
@@ -140,7 +135,7 @@ export function RewardsPanel() {
 
   if (!data) {
     return (
-      <Panel className="text-center text-sm text-ink-faint">Loading rewards…</Panel>
+      <Panel className="text-center text-sm text-ink-faint">{error ?? "Loading rewards…"}</Panel>
     );
   }
 

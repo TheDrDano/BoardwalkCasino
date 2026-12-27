@@ -237,6 +237,7 @@ export function StakeInput({
   min,
   max,
   disabled,
+  label = "Bet amount",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -244,6 +245,7 @@ export function StakeInput({
   min: number;
   max: number;
   disabled?: boolean;
+  label?: string;
 }) {
   const current = Number(value.replace(/,/g, "")) * CREDITS_PER_CHIP;
 
@@ -255,7 +257,7 @@ export function StakeInput({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-        <span>Bet amount</span>
+        <span>{label}</span>
         <button
           type="button"
           className="tabular-nums transition-colors hover:text-sunshine"
@@ -434,5 +436,14 @@ export function Stat({ label, value }: { label: string; value: ReactNode }) {
       <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">{label}</p>
       <p className="tnum mt-0.5 text-lg font-black text-ink">{value}</p>
     </div>
+  );
+}
+
+/** While a page waits for the home server, or when it couldn't load. */
+export function Loading({ error }: { error?: string | null }) {
+  return (
+    <p role="status" className="px-4 py-24 text-center text-sm font-bold text-ink-faint">
+      {error ?? "Loading…"}
+    </p>
   );
 }

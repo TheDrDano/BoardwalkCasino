@@ -4,12 +4,8 @@ import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Button, Panel } from "@/components/ui";
-import {
-  cancelSignup,
-  confirmSignup,
-  resendSignupCode,
-  type SignupState,
-} from "@/server/signup";
+import { useFollow } from "@/components/auth-form";
+import { cancelSignup, confirmSignup, resendSignupCode, type FormState } from "@/lib/actions";
 
 function Submit() {
   const { pending } = useFormStatus();
@@ -21,8 +17,11 @@ function Submit() {
 }
 
 export function ConfirmForm({ email }: { email: string }) {
-  const [state, action] = useActionState<SignupState, FormData>(confirmSignup, {});
-  const [resent, resendAction] = useActionState<SignupState, FormData>(resendSignupCode, {});
+  const [state, action] = useActionState<FormState, FormData>(confirmSignup, {});
+  const [resent, resendAction] = useActionState<FormState, FormData>(resendSignupCode, {});
+  const [cancelled, cancelAction] = useActionState<FormState, FormData>(cancelSignup, {});
+  useFollow(state);
+  useFollow(cancelled);
 
   return (
     <Panel className="space-y-4">
@@ -58,9 +57,7 @@ export function ConfirmForm({ email }: { email: string }) {
           ) : null}
         </form>
 
-        {/* NOT an escape into the site — there is nothing to escape into. It
-            abandons the attempt so a different address can be used. */}
-        <form action={cancelSignup}>
+        <form action={cancelAction}>
           <button type="submit" className="text-[11px] font-bold text-ink-faint hover:text-ink">
             Use a different email
           </button>
@@ -68,8 +65,7 @@ export function ConfirmForm({ email }: { email: string }) {
       </div>
 
       <p className="text-[11px] leading-relaxed text-ink-faint">
-        Nothing has been created yet — <strong className="text-ink-soft">{email}</strong> becomes an
-        account only once this code is entered. Check spam if it has not arrived.
+        Your account is made once the code is in. Nothing in {email} yet? Check your spam folder.
       </p>
     </Panel>
   );

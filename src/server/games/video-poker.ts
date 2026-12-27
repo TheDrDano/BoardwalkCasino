@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { videoPokerCategory } from "@shared/cards.mjs";
+import { PAYTABLE } from "@shared/video-poker.mjs";
 import type { RoundView, StatefulEngine, StatefulStep } from "./types";
 
 /**
@@ -40,37 +41,6 @@ type VideoPokerState = {
   drawn: boolean;
   done: boolean;
 };
-
-/**
- * Multiplier per category. These are the per-credit payouts at max bet, which
- * is where the royal's 800x lives — at less than max coin a real machine pays
- * 250x, a penalty that exists to push players to max bet. There is no coin
- * denomination here, so every hand is a max-bet hand and the royal always pays
- * 800x.
- */
-export const PAYTABLE: Record<string, number> = {
-  royalFlush: 800,
-  straightFlush: 50,
-  fourOfAKind: 25,
-  fullHouse: 9, // the "9"
-  flush: 6, //     the "6"
-  straight: 4,
-  threeOfAKind: 3,
-  twoPair: 2,
-  jacksOrBetter: 1,
-};
-
-export const PAYTABLE_ORDER = [
-  ["royalFlush", "Royal Flush"],
-  ["straightFlush", "Straight Flush"],
-  ["fourOfAKind", "Four of a Kind"],
-  ["fullHouse", "Full House"],
-  ["flush", "Flush"],
-  ["straight", "Straight"],
-  ["threeOfAKind", "Three of a Kind"],
-  ["twoPair", "Two Pair"],
-  ["jacksOrBetter", "Jacks or Better"],
-] as const;
 
 export const videoPokerEngine: StatefulEngine<VideoPokerStart, VideoPokerAction> = {
   key: "video-poker",
@@ -115,7 +85,8 @@ export const videoPokerEngine: StatefulEngine<VideoPokerStart, VideoPokerAction>
     }
 
     const category = videoPokerCategory(finalHand);
-    const multiplier = category ? PAYTABLE[category] : 0;
+    const row = PAYTABLE.find((entry) => entry.key === category);
+    const multiplier = row?.pays ?? 0;
 
     return {
       state: { ...state, hand: finalHand, drawn: true, done: true } as unknown as Record<string, unknown>,
@@ -127,9 +98,7 @@ export const videoPokerEngine: StatefulEngine<VideoPokerStart, VideoPokerAction>
           held: action.hold,
           replaced,
           category,
-          categoryLabel: category
-            ? (PAYTABLE_ORDER.find(([key]) => key === category)?.[1] ?? category)
-            : "No Pay",
+          categoryLabel: row?.label ?? "No win",
           multiplier,
         },
       },
@@ -146,11 +115,6 @@ export const videoPokerEngine: StatefulEngine<VideoPokerStart, VideoPokerAction>
         drawn: state.drawn,
         // `deck` is withheld. The next five cards are sitting in it, and a
         // player who could read them would hold perfectly every time.
-        paytable: PAYTABLE_ORDER.map(([key, label]) => ({
-          key,
-          label,
-          pays: PAYTABLE[key],
-        })),
       },
     };
   },

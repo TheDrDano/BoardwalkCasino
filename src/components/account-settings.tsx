@@ -2,17 +2,20 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { useRouter } from "next/navigation";
 
+import { GoogleMark } from "@/components/icons";
+import type { ProfileUser } from "@/components/profile";
+import { useSession } from "@/components/session";
+import { Avatar, Button, Panel } from "@/components/ui";
 import {
   changeAvatar,
   changeEmail,
   changePassword,
   changeUsername,
   deleteAccount,
-  type AccountState,
-} from "@/server/account";
-import { Avatar, Button, Panel } from "@/components/ui";
+  disconnectGoogle,
+  type FormState,
+} from "@/lib/actions";
 
 /**
  * Self-service account settings.
@@ -32,7 +35,7 @@ function Submit({ label }: { label: string }) {
   );
 }
 
-function Result({ state }: { state: AccountState }) {
+function Result({ state }: { state: FormState }) {
   if (state.error) {
     return (
       <p role="alert" className="text-xs font-bold text-berry">
@@ -46,24 +49,26 @@ function Result({ state }: { state: AccountState }) {
   return null;
 }
 
-export function AccountSettings({
-  username,
-  email,
-  avatarHue,
-  avatarKey,
-}: {
-  username: string;
-  email: string | null;
-  avatarHue: number;
-  avatarKey: string | null;
-}) {
-  const [nameState, nameAction] = useActionState<AccountState, FormData>(changeUsername, {});
-  const [emailState, emailAction] = useActionState<AccountState, FormData>(changeEmail, {});
-  const [passwordState, passwordAction] = useActionState<AccountState, FormData>(
-    changePassword,
-    {},
-  );
-  const [avatarState, avatarAction] = useActionState<AccountState, FormData>(changeAvatar, {});
+/** A form action that also refreshes the page's data once something was saved. */
+function useSaved(
+  action: (previous: FormState, form: FormData) => Promise<FormState>,
+  onChange: () => void,
+) {
+  return useActionState<FormState, FormData>(async (previous, form) => {
+    const next = await action(previous, form);
+    if (next.ok) onChange();
+    return next;
+  }, {});
+}
+
+export function AccountSettings({ user, onChange }: { user: ProfileUser; onChange: () => void }) {
+  const { username, email, avatarHue, avatarKey } = user;
+  const { google } = useSession();
+  const [nameState, nameAction] = useSaved(changeUsername, onChange);
+  const [emailState, emailAction] = useSaved(changeEmail, onChange);
+  const [passwordState, passwordAction] = useSaved(changePassword, onChange);
+  const [avatarState, avatarAction] = useSaved(changeAvatar, onChange);
+  const [googleState, googleAction] = useSaved(disconnectGoogle, onChange);
 
   return (
     <Panel className="space-y-5">
@@ -105,8 +110,7 @@ export function AccountSettings({
         </div>
 
         <p className="text-[11px] text-ink-faint">
-          PNG, JPEG, GIF or WebP, up to 2MB. The format is checked from the file itself, not its
-          name — SVG is not accepted, because an SVG can carry scripts.
+          PNG, JPEG, GIF or WebP, up to 2 MB.
         </p>
         <Result state={avatarState} />
       </form>
@@ -120,6 +124,7 @@ export function AccountSettings({
           <div className="flex gap-2">
             <input
               name="username"
+              key={username}
               defaultValue={username}
               maxLength={20}
               autoCapitalize="none"
@@ -155,8 +160,7 @@ export function AccountSettings({
           </div>
         </label>
         <p className="text-[11px] text-ink-faint">
-          Optional. Add one and you can sign in with either your username or your email. Leave it
-          blank to remove it — there is no verification mail and nothing here needs an address.
+          You can sign in with your username or your email.
         </p>
         <Result state={emailState} />
       </form>
@@ -166,14 +170,16 @@ export function AccountSettings({
         <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
           Password
         </span>
-        <input
-          name="current"
-          type="password"
-          autoComplete="current-password"
-          placeholder="Current password"
-          required
-          className="w-full rounded-xl border-2 border-line bg-sand/60 px-3 py-2 outline-none focus:border-sea"
-        />
+        {user.hasPassword ? (
+          <input
+            name="current"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Current password"
+            required
+            className="w-full rounded-xl border-2 border-line bg-sand/60 px-3 py-2 outline-none focus:border-sea"
+          />
+        ) : null}
         <div className="flex gap-2">
           <input
             name="next"
@@ -184,13 +190,43 @@ export function AccountSettings({
             required
             className="min-w-0 flex-1 rounded-xl border-2 border-line bg-sand/60 px-3 py-2 outline-none focus:border-sea"
           />
-          <Submit label="Update" />
+          <Submit label={user.hasPassword ? "Update" : "Set"} />
         </div>
         <p className="text-[11px] text-ink-faint">
-          Your other signed-in devices stay signed in.
+          {user.hasPassword
+            ? "Your other devices stay signed in."
+            : "You sign in with Google now. With a password you can also use your username."}
         </p>
         <Result state={passwordState} />
       </form>
+
+      {/* --------------------------------------------------------- google */}
+      {google || user.hasGoogle ? (
+        <div className="space-y-2 border-t-2 border-line pt-4">
+          <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+            Google
+          </span>
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 text-sm font-bold text-ink">
+              <GoogleMark size={16} />
+              {user.hasGoogle ? "Connected" : "Not connected"}
+            </span>
+            {user.hasGoogle ? (
+              <form action={googleAction}>
+                <Submit label="Disconnect" />
+              </form>
+            ) : (
+              <a
+                href="/api/auth/google"
+                className="rounded-xl border-2 border-line bg-paper px-4 py-2 text-sm font-bold text-ink hover:border-line-strong hover:bg-mist"
+              >
+                Connect
+              </a>
+            )}
+          </div>
+          <Result state={googleState} />
+        </div>
+      ) : null}
     </Panel>
   );
 }
@@ -203,17 +239,20 @@ export function AccountSettings({
  * same stack of forms — one more input, one more "Update" — is how it gets
  * pressed by someone who meant to change their password.
  */
-export function DeleteAccount({ username }: { username: string }) {
-  const router = useRouter();
+export function DeleteAccount({
+  username,
+  hasPassword,
+}: {
+  username: string;
+  hasPassword: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState<AccountState, FormData>(deleteAccount, {});
+  const [state, action] = useActionState<FormState, FormData>(deleteAccount, {});
 
-  // The action has already destroyed the session by the time this runs, so the
-  // page behind it is a signed-out one — leaving the player looking at their
-  // own settings for an account that no longer exists.
+  // The account and its session are gone. A full load, so nothing of it stays on screen.
   useEffect(() => {
-    if (state.ok === "deleted") router.replace("/");
-  }, [state.ok, router]);
+    if (state.ok === "deleted") location.href = "/";
+  }, [state.ok]);
 
   return (
     <Panel className="space-y-3 border-berry/40">
@@ -233,8 +272,8 @@ export function DeleteAccount({ username }: { username: string }) {
       ) : (
         <form action={action} className="space-y-2">
           <p className="text-xs leading-relaxed text-ink-soft">
-            This is permanent. Type <strong className="text-ink">{username}</strong> and your
-            password to confirm.
+            This is permanent. Type <strong className="text-ink">{username}</strong>
+            {hasPassword ? " and your password" : ""} to confirm.
           </p>
           <input
             name="confirm"
@@ -244,14 +283,16 @@ export function DeleteAccount({ username }: { username: string }) {
             className="w-full rounded-xl border-2 border-line bg-sand/60 px-3 py-2 outline-none focus:border-berry"
           />
           <div className="flex gap-2">
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              placeholder="Password"
-              required
-              className="min-w-0 flex-1 rounded-xl border-2 border-line bg-sand/60 px-3 py-2 outline-none focus:border-berry"
-            />
+            {hasPassword ? (
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Password"
+                required
+                className="min-w-0 flex-1 rounded-xl border-2 border-line bg-sand/60 px-3 py-2 outline-none focus:border-berry"
+              />
+            ) : null}
             <DeleteSubmit />
           </div>
           <button

@@ -2,115 +2,15 @@ import { SUIT_ICONS } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /**
- * BIG Studio's playing cards, drawn rather than borrowed.
+ * Playing cards, drawn as SVG so they stay sharp from a 32px poker seat to a 112px hand.
  *
- * ============================================================================
- * ONE SVG PER CARD, AT ANY SIZE, WITH NO IMAGE FILES.
- * ============================================================================
- *
- * The obvious alternatives are both worse here. A sprite sheet of 52 faces is
- * an asset to ship, cache and redraw the day the palette changes, and it is
- * fixed-resolution on a page that renders the same card at 32px in a poker seat
- * and at 112px in video poker. Unicode playing-card characters (🂡…) are the
- * other tempting shortcut and are simply not usable: no colour control, a
- * different glyph on every platform, and half of them absent entirely.
- *
- * So each face is composed from the suit icons already in the icon set:
- *
- *  - CORNER INDICES top-left and bottom-right, the bottom one rotated. This is
- *    what makes a card readable when it is overlapped in a fan, which is how
- *    cards are shown at a poker table and in a blackjack hand — the middle of
- *    the card is hidden and the corner is all you have.
- *  - PIP LAYOUTS for 2 through 10, in the traditional arrangement, with the
- *    lower half of each layout mirrored the way a real deck does it.
- *  - A large centred device for the court cards and the ace, because drawing a
- *    recognisable jack at 14mm is a fool's errand and every real deck cheats
- *    the same way at small sizes.
- *
- * The layout is expressed in a coordinate space of 0..1 across the face, so one
- * description drives every size. See PIPS below.
+ * Every face is a large corner index and one large suit. Printed pips don't work at these
+ * sizes: they run into the index, and a ten turns into a smudge. The index is what you read,
+ * also when cards overlap.
  */
 
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
-
-/**
- * Pip positions for each numbered rank.
- *
- * `[x, y, mirror]` — x and y are 0..1 across the pip area, and `mirror` says
- * whether the pip is repeated at `1 - y`.
- *
- * ============================================================================
- * MIRRORING IS DECLARED, NOT INFERRED FROM y < 0.5.
- * ============================================================================
- *
- * Inferring it is the obvious shortcut and it is wrong: the seven and the ten
- * both carry pips in the upper half that a real deck does NOT repeat, so the
- * rule silently produced an eight-pip seven and an eleven-pip ten. A card whose
- * pip count disagrees with its own corner index is the sort of thing nobody
- * reports and everybody notices.
- *
- * Counts, for anyone editing this: 2→2, 3→3, 4→4, 5→5, 6→6, 7→7, 8→8, 9→9,
- * 10→10. Any change here should be checked against that list.
- */
-type Pip = [x: number, y: number, mirror: boolean];
-
-const PIPS: Record<string, Pip[]> = {
-  "2": [
-    [0.5, 0, true],
-  ],
-  "3": [
-    [0.5, 0, true],
-    [0.5, 0.5, false],
-  ],
-  "4": [
-    [0, 0, true],
-    [1, 0, true],
-  ],
-  "5": [
-    [0, 0, true],
-    [1, 0, true],
-    [0.5, 0.5, false],
-  ],
-  "6": [
-    [0, 0, true],
-    [1, 0, true],
-    [0, 0.5, false],
-    [1, 0.5, false],
-  ],
-  "7": [
-    [0, 0, true],
-    [1, 0, true],
-    [0, 0.5, false],
-    [1, 0.5, false],
-    [0.5, 0.25, false],
-  ],
-  "8": [
-    [0, 0, true],
-    [1, 0, true],
-    [0, 0.5, false],
-    [1, 0.5, false],
-    [0.5, 0.25, false],
-    [0.5, 0.75, false],
-  ],
-  "9": [
-    [0, 0, true],
-    [1, 0, true],
-    [0, 0.33, true],
-    [1, 0.33, true],
-    [0.5, 0.5, false],
-  ],
-  "10": [
-    [0, 0, true],
-    [1, 0, true],
-    [0, 0.33, true],
-    [1, 0.33, true],
-    [0.5, 0.17, false],
-    [0.5, 0.83, false],
-  ],
-};
-
-/** Ranks that get a centred device instead of pips. */
-const COURT = new Set(["J", "Q", "K", "A"]);
+const SUIT_NAMES = ["spades", "hearts", "diamonds", "clubs"];
 
 export type CardSize = "xs" | "sm" | "md" | "lg";
 
@@ -121,92 +21,42 @@ export const CARD_SIZES: Record<CardSize, string> = {
   lg: "h-28 w-20",
 };
 
-/** Index/pip scale per size, in px. Tuned by eye, not by formula. */
-const METRICS: Record<CardSize, { index: number; suit: number; pip: number; court: number }> = {
-  xs: { index: 8, suit: 6, pip: 0, court: 13 },
-  sm: { index: 10, suit: 7, pip: 7, court: 18 },
-  md: { index: 15, suit: 10, pip: 11, court: 30 },
-  lg: { index: 20, suit: 13, pip: 15, court: 42 },
+/** Font and icon sizes in px. */
+const METRICS: Record<CardSize, { index: number; small: number; large: number }> = {
+  xs: { index: 12, small: 0, large: 13 },
+  sm: { index: 15, small: 0, large: 18 },
+  md: { index: 21, small: 12, large: 30 },
+  lg: { index: 28, small: 16, large: 44 },
 };
+
+/** @returns "10 of hearts". For screen readers, which can't see the drawing. */
+export const cardName = (card: number) =>
+  `${RANKS[card % 13]} of ${SUIT_NAMES[Math.floor(card / 13)]}`;
 
 /**
  * A single face.
  *
- * @param card 0..51 — suit is `floor(card / 13)`, rank is `card % 13`.
+ * @param card 0..51. The suit is `floor(card / 13)` and the rank is `card % 13`.
  */
 export function CardFace({ card, size = "md" }: { card: number; size?: CardSize }) {
-  const rank = RANKS[card % 13];
-  const suitIndex = Math.floor(card / 13);
-  const Suit = SUIT_ICONS[suitIndex];
-
-  // Hearts and diamonds. The check is on the index rather than the name so it
-  // survives a reordering of the icon list without silently turning every
-  // diamond black.
-  const red = suitIndex === 1 || suitIndex === 2;
+  const suit = Math.floor(card / 13);
+  const Suit = SUIT_ICONS[suit];
+  const red = suit === 1 || suit === 2;
   const metric = METRICS[size];
-  const tone = red ? "text-table-red" : "text-ink";
-
-  const corner = (
-    <span className="flex flex-col items-center leading-none">
-      <span style={{ fontSize: metric.index }} className="font-black tabular-nums">
-        {rank}
-      </span>
-      <Suit size={metric.suit} fill="currentColor" className="mt-[1px]" />
-    </span>
-  );
 
   return (
-    <div className={cn("relative h-full w-full", tone)}>
-      {/* Corner indices. Absolutely positioned so the middle of the card is
-          free for the pips, and so an overlapped card still reads. */}
-      <span className="absolute left-[6%] top-[3%]">{corner}</span>
-      <span className="absolute bottom-[3%] right-[6%] rotate-180">{corner}</span>
-
-      {COURT.has(rank) ? (
-        <span className="absolute inset-0 flex items-center justify-center">
-          <Suit
-            size={metric.court}
-            fill="currentColor"
-            className={cn(rank === "A" ? "opacity-90" : "opacity-25")}
-          />
-          {rank !== "A" ? (
-            <span
-              className="absolute font-black leading-none"
-              style={{ fontSize: metric.court * 0.72 }}
-            >
-              {rank}
-            </span>
-          ) : null}
+    <div
+      role="img"
+      aria-label={cardName(card)}
+      className={cn("relative h-full w-full", red ? "text-table-red" : "text-ink")}
+    >
+      <span className="absolute left-[8%] top-[5%] flex flex-col items-center leading-none">
+        <span style={{ fontSize: metric.index }} className="font-black tracking-tighter">
+          {RANKS[card % 13]}
         </span>
-      ) : metric.pip > 0 ? (
-        <span className="absolute inset-x-[26%] inset-y-[12%]">
-          {(PIPS[rank] ?? []).flatMap(([x, y, mirror], pipIndex) => {
-            const positions = mirror ? [y, 1 - y] : [y];
-
-            return positions.map((top, copy) => (
-              <Suit
-                key={`${pipIndex}-${copy}`}
-                size={metric.pip}
-                fill="currentColor"
-                className="absolute"
-                style={{
-                  left: `${x * 100}%`,
-                  top: `${top * 100}%`,
-                  // Pips below the middle are printed upside down, which is what
-                  // makes a card read the same either way up.
-                  transform: `translate(-50%, -50%) ${top > 0.5 ? "rotate(180deg)" : ""}`,
-                }}
-              />
-            ));
-          })}
-        </span>
-      ) : (
-        // At `xs` the pips would be three pixels across and turn to mush, so
-        // the card falls back to a single centred suit under the indices.
-        <span className="absolute inset-0 flex items-center justify-center">
-          <Suit size={metric.court} fill="currentColor" className="opacity-25" />
-        </span>
-      )}
+        {metric.small > 0 ? <Suit size={metric.small} fill="currentColor" className="mt-0.5" /> : null}
+      </span>
+      <Suit size={metric.large} fill="currentColor" className="absolute bottom-[6%] right-[7%]" />
     </div>
   );
 }

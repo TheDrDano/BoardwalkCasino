@@ -5,8 +5,11 @@ import { useState } from "react";
 import { Icon } from "@/components/icons";
 import { useRealtime } from "@/components/realtime-provider";
 import { Badge, Button, Chips, Panel } from "@/components/ui";
-import { closeBrowser, openBrowser, type BrowserState } from "@/server/browser";
+import { api, messageOf } from "@/lib/api";
 import { minutesAffordable, TOKENS_PER_MINUTE } from "@shared/browser-policy.mjs";
+
+/** `url` is returned once, when the browser opens. Only its hash is kept. */
+type BrowserState = { error?: string; url?: string; expiresAt?: string; balance?: number };
 
 /**
  * Where a player gets their browser link.
@@ -18,9 +21,11 @@ import { minutesAffordable, TOKENS_PER_MINUTE } from "@shared/browser-policy.mjs
 export function BrowserPanel({
   origin,
   existing,
+  onChange,
 }: {
   origin: string;
-  existing: { slot: string; expiresAt: Date; tokensSpent: number } | null;
+  existing: { slot: string; expiresAt: string; tokensSpent: number } | null;
+  onChange: () => void;
 }) {
   // The meter spends outside the betting path, so nothing else would tell the
   // header that the balance is moving while a browser is open.
@@ -29,19 +34,20 @@ export function BrowserPanel({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const open = async () => {
+  const send = async (method: "POST" | "DELETE") => {
     setBusy(true);
-    const next = await openBrowser();
-    if (typeof next.balance === "number") setBalance(next.balance);
-    setState(next);
+    try {
+      const next = await api<BrowserState>("/api/my-browser", { method });
+      if (typeof next.balance === "number") setBalance(next.balance);
+      setState(next);
+      onChange();
+    } catch (error) {
+      setState({ error: messageOf(error) });
+    }
     setBusy(false);
   };
-
-  const close = async () => {
-    setBusy(true);
-    setState(await closeBrowser());
-    setBusy(false);
-  };
+  const open = () => send("POST");
+  const close = () => send("DELETE");
 
   const full = state.url ? `${origin}${state.url}` : null;
 
@@ -113,7 +119,7 @@ export function BrowserPanel({
               <Badge tone="grass">open</Badge>
               Browser <span className="tnum font-black">{existing.slot}</span>
               <span className="text-xs text-ink-faint">
-                until {existing.expiresAt.toLocaleTimeString()}
+                until {new Date(existing.expiresAt).toLocaleTimeString()}
               </span>
             </p>
             <p className="text-xs text-ink-faint">

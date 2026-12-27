@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 
 import { ChatPanel } from "@/components/chat-panel";
 import { useRealtime } from "@/components/realtime-provider";
+import { useSession } from "@/components/session";
 import { Chat, Logo } from "@/components/icons";
 import { Icon } from "@/components/icons";
 import { LevelPip } from "@/components/level-badge";
@@ -20,17 +21,6 @@ import { cn } from "@/lib/utils";
  * server-rendered starting point, so the header is correct on first paint
  * rather than flashing a signed-out state while the socket connects.
  */
-
-type ChromeUser = {
-  id: string;
-  username: string;
-  role: string;
-  balance: number;
-  avatarHue: number;
-  avatarKey: string | null;
-  totalWagered: number;
-  levelOverride: number | null;
-};
 
 /**
  * The nav, shared by the desktop row and the phone bar.
@@ -57,31 +47,12 @@ const NAV = [
   { href: "/browser", label: "Browser", icon: "globe" as const },
 ];
 
-export function SiteChrome({
-  user,
-  children,
-  bare,
-}: {
-  user: ChromeUser | null;
-  children: ReactNode;
-  /** True on the operator hostname, where none of this chrome belongs. */
-  bare?: boolean;
-}) {
+export function SiteChrome({ children }: { children: ReactNode }) {
+  const { user, status: session } = useSession();
   const { balance, online, status, totalWagered } = useRealtime();
   const pathname = usePathname();
   const [chatOpen, setChatOpen] = useState(false);
 
-  // The operator panel renders its own chrome. Wrapping it in the casino's
-  // header would put a token balance and a chat button on a page whose whole
-  // purpose is that the casino is not served there.
-  //
-  // HOST FIRST, THEN PATH. The host check covers /login, which an operator has
-  // to pass through before they ever reach an /admin path — that gap is why the
-  // panel's sign-in page shipped wearing the lobby's header.
-  if (bare || pathname.startsWith("/admin")) return <>{children}</>;
-
-  // Before the socket says hello, the server-rendered values are the truth.
-  const chips = status === "open" ? balance : (user?.balance ?? 0);
 
   // The level bar used to be server-rendered only, so it sat still until you
   // reloaded — you could climb a level mid-session and never see it.
@@ -138,7 +109,7 @@ export function SiteChrome({
                 href="/me"
                 className="flex items-center gap-2 rounded-xl border border-sunshine/25 bg-sunshine/8 px-3 py-1.5 transition-colors hover:border-sunshine/50"
               >
-                <Chips credits={chips} className="text-sm text-sunshine" compact />
+                <Chips credits={balance} className="text-sm text-ink" compact />
               </Link>
 
               {/* Links to the ladder, not the profile: the question a level
@@ -147,10 +118,13 @@ export function SiteChrome({
                 <LevelPip totalWagered={wagered} levelOverride={user.levelOverride} />
               </Link>
 
-              <Link href="/me" className="shrink-0">
+              <Link href="/me" className="shrink-0" aria-label="Your account">
                 <Avatar name={user.username} hue={user.avatarHue} avatarKey={user.avatarKey} size={32} />
               </Link>
             </>
+          ) : session !== "ready" ? (
+            // Don't offer "Sign in" to someone who may turn out to be signed in.
+            <span className="h-9 w-28" aria-hidden />
           ) : (
             <div className="flex items-center gap-2">
               <Link href="/login">
@@ -247,8 +221,8 @@ export function SiteChrome({
       <footer className="border-t border-line/50 px-5 py-6">
         <div className="mx-auto flex max-w-[1600px] flex-col gap-2 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
           <p>
-            <strong className="text-ink-soft">BIG Studio</strong> — play money only. No deposits, no
-            withdrawals, no prizes. Tokens have no value.
+            <strong className="text-ink-soft">Boardwalk Casino</strong>: play money only. No deposits,
+            no withdrawals and no prizes. Tokens have no value.
           </p>
           <div className="flex gap-4">
             {/* The header's level pip links here too, but it is hidden on

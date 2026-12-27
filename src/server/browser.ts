@@ -1,9 +1,8 @@
-"use server";
+import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 
 import { db } from "@/db";
 import { browserResets, browserSessions } from "@/db/schema";
@@ -276,7 +275,6 @@ export async function openBrowser(): Promise<BrowserState> {
         tokensSpent: upfront,
       });
 
-      revalidatePath("/browser");
       return {
         url: `/u/${slot}/${key}/`,
         expiresAt: expiresAt.toISOString(),
@@ -311,7 +309,6 @@ export async function closeBrowser(): Promise<BrowserState> {
   // into an empty desktop nobody is looking at.
   for (const row of ended) await requestWipe(row.member, "session closed", "close");
 
-  revalidatePath("/browser");
   return {};
 }
 

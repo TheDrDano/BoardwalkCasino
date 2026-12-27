@@ -3,13 +3,13 @@
 import Link from "next/link";
 
 import { Icon } from "@/components/icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
 import { PokerFelt } from "@/components/live/poker-felt";
+import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
 import { TableChat } from "@/components/live/table-chat";
-import { Avatar, Badge, Button, Chips, Panel, PlayingCard } from "@/components/ui";
-import { CREDITS_PER_CHIP } from "@shared/chips.mjs";
+import { Badge, Button, Chips, Panel } from "@/components/ui";
 import { TABLE_LIMITS, validateTable } from "@shared/poker.mjs";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +39,8 @@ type Seat = {
   allIn: boolean;
   sittingOut: boolean;
   lastAction: string | null;
+  leaving: boolean;
+  canRaise: boolean;
   inHand: boolean;
   cardCount: number;
   cards: number[] | null;
@@ -58,7 +60,7 @@ type TableState = {
   currentBet: number;
   minRaise: number;
   actor: number | null;
-  actionDeadline: number | null;
+  endsIn: number | null;
   pot: number;
   handNumber: number;
   serverSeedHash: string | null;
@@ -94,8 +96,6 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
   const [state, setState] = useState<TableState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [raiseTo, setRaiseTo] = useState("");
-  const [now, setNow] = useState(Date.now());
-
   // Which empty seat the buy-in step is open for, if any.
   const [sittingSeat, setSittingSeat] = useState<number | null>(null);
   const [buyIn, setBuyIn] = useState("");
@@ -118,34 +118,34 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
   });
 
   useChannel(tableId ? `holdem:${tableId}` : null, (message: Message) => {
-    if (message.t === "holdem:state") setState(message as unknown as TableState);
-    if (message.t === "error") {
-      setError(String(message.message));
-      setTimeout(() => setError(null), 3_000);
+    if (message.t === "holdem:state" && message.tableId === tableId) {
+      setState(message as unknown as TableState);
     }
+  });
+
+  // Listened to everywhere, because opening a table can be refused before there is one.
+  useChannel("lobby", (message: Message) => {
+    if (message.t !== "error") return;
+    setError(String(message.message));
+    setTimeout(() => setError(null), 5_000);
   });
 
   useEffect(() => {
     if (status === "open") send({ t: "holdem:tables" });
   }, [status, send]);
 
-  // Drives the action clock. One interval for the whole table rather than one
-  // per seat.
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 200);
-    return () => clearInterval(timer);
-  }, []);
-
   const mySeat = state?.seats.find((seat) => seat?.userId === me?.id) ?? null;
   const isMyTurn = Boolean(mySeat && state?.actor === mySeat.index);
   const toCall = state && mySeat ? Math.max(0, state.currentBet - mySeat.bet) : 0;
 
-  const secondsLeft =
-    state?.actionDeadline && state.actionDeadline > now
-      ? (state.actionDeadline - now) / 1000
-      : 0;
+  const secondsLeft = useCountdown(state?.endsIn, state);
+  const unlocked = useUnlocked("liveTables");
 
-  const minRaiseTo = state ? state.currentBet + state.minRaise : 0;
+  const allInTo = mySeat ? mySeat.stack + mySeat.bet : 0;
+  // With less than a full raise behind, the only raise left is all in.
+  const minRaiseTo = state ? Math.min(state.currentBet + state.minRaise, allInTo) : 0;
+  const canRaise = Boolean(state && mySeat?.canRaise && allInTo > state.currentBet);
+  const target = Math.max(minRaiseTo, Math.min(allInTo, Math.floor(Number(raiseTo)) || 0));
 
   useEffect(() => {
     if (isMyTurn) setRaiseTo(String(minRaiseTo));
@@ -176,8 +176,10 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
   const inHand =
     Boolean(mySeat?.inHand) &&
     !mySeat?.folded &&
+    !mySeat?.allIn &&
     state?.phase !== "waiting" &&
-    state?.phase !== "payout";
+    state?.phase !== "showdown" &&
+    state?.phase !== "runout";
 
   useEffect(() => {
     if (!mySeat) setConfirmStand(false);
@@ -197,10 +199,18 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
           <Badge tone="berry">Live</Badge>
         </div>
 
+        <JoinNotice feature="liveTables" what="Poker" />
+
         <p className="mb-4 text-sm text-ink-soft">
-          Six-max, no-limit. The house takes 3% rake, capped, and only on pots that see a flop —
-          everything else is players against each other.
+          No-limit, against other players. The house takes a capped 3% of pots that see a flop, and
+          nothing else.
         </p>
+
+        {error ? (
+          <p role="alert" className="mb-4 rounded-lg border border-berry/40 bg-berry/10 px-3 py-2 text-sm font-bold text-berry">
+            {error}
+          </p>
+        ) : null}
 
         {/* --------------------------------------------------- open a table */}
         <Panel className="mb-4">
@@ -212,7 +222,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
                   Pick the blinds and the seat count. Anyone can join it.
                 </p>
               </div>
-              <Button disabled={!signedIn} onClick={() => setCreating(true)}>
+              <Button disabled={!signedIn || !unlocked} onClick={() => setCreating(true)}>
                 New table
               </Button>
             </div>
@@ -224,7 +234,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
                 send({
                   t: "holdem:create",
                   name: form.name,
-                  bigBlind: Math.round(Number(form.bigBlind) * CREDITS_PER_CHIP),
+                  bigBlind: Number(form.bigBlind),
                   maxSeats: form.maxSeats,
                   buyInBb: form.buyInBb,
                 });
@@ -249,14 +259,13 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
                     Big blind (tokens)
                   </span>
                   <input
-                    inputMode="decimal"
+                    inputMode="numeric"
                     value={form.bigBlind}
                     onChange={(event) => setForm({ ...form, bigBlind: event.target.value })}
                     className="tnum w-full rounded-xl border-2 border-line bg-sand/60 px-3 py-2 font-bold outline-none focus:border-sea"
                   />
                   <span className="mt-1 block text-[11px] text-ink-faint">
-                    {TABLE_LIMITS.minBlind / 100} to {TABLE_LIMITS.maxBlind / 100}. The small blind
-                    is half.
+                    {TABLE_LIMITS.minBlind} to {TABLE_LIMITS.maxBlind}. The small blind is half.
                   </span>
                 </label>
 
@@ -298,7 +307,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
               {(() => {
                 const error = validateTable({
                   name: form.name,
-                  bigBlind: Math.round(Number(form.bigBlind) * CREDITS_PER_CHIP),
+                  bigBlind: Number(form.bigBlind),
                   maxSeats: form.maxSeats,
                   buyInBb: form.buyInBb,
                 });
@@ -435,6 +444,8 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
         </div>
       </div>
 
+      <JoinNotice feature="liveTables" what="Poker" />
+
       {/* ------------------------------------------------------------ felt */}
       <div className="mb-4">
         <PokerFelt
@@ -445,7 +456,12 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
           board={state?.board ?? []}
           pot={state?.pot ?? 0}
           meId={me?.id}
-          canSit={signedIn && !mySeat}
+          winners={
+            new Set(
+              state?.phase === "showdown" ? state.lastResult?.winners.map((winner) => winner.seat) : [],
+            )
+          }
+          canSit={signedIn && unlocked && !mySeat}
           // Clicking a seat OPENS THE BUY-IN STEP rather than sitting straight
           // down. It used to send `maxBuyIn` every time, which had two failure
           // modes: anyone whose balance was below the table maximum simply
@@ -581,11 +597,11 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
           <p className="text-center text-sm text-ink-faint">Take a seat above to join the next hand.</p>
         ) : isMyTurn ? (
           <div className="space-y-3">
-            <div className="h-1 overflow-hidden rounded-full bg-mist">
-              <div
-                className="h-full bg-sea transition-[width] duration-200 ease-linear"
-                style={{ width: `${Math.min(100, (secondsLeft / 20) * 100)}%` }}
-              />
+            <div className="flex items-center gap-3">
+              <p className="shrink-0 text-sm font-black text-ink">Your turn · {Math.ceil(secondsLeft)}s</p>
+              <div className="flex-1">
+                <TimeBar seconds={secondsLeft} of={20} />
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -614,46 +630,64 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
 
               <Button
                 variant="bet"
-                disabled={mySeat.stack + mySeat.bet <= state!.currentBet}
-                onClick={() =>
-                  send({ t: "holdem:action", tableId, action: "raise", to: Number(raiseTo) })
-                }
+                disabled={!canRaise}
+                onClick={() => send({ t: "holdem:action", tableId, action: "raise", to: target })}
               >
-                {state!.currentBet === 0 ? "Bet" : "Raise"}
+                {/* The total you'll have in, not the amount on top. */}
+                {target === allInTo ? "All in" : state!.currentBet === 0 ? "Bet" : "Raise to"}{" "}
+                <Chips credits={target} />
               </Button>
             </div>
 
-            <div className="flex items-center gap-2">
-              <input
-                inputMode="numeric"
-                value={raiseTo}
-                onChange={(event) => setRaiseTo(event.target.value)}
-                className="tnum min-w-0 flex-1 rounded-lg border border-line bg-sand/70 px-3 py-2 text-sm font-bold outline-none focus:border-sea/60"
-              />
-              {/* Raise-TO, not raise-by. The protocol uses the total, and the
-                  shortcuts compute it so the two can never disagree. */}
-              {[
-                { label: "min", value: minRaiseTo },
-                { label: "½ pot", value: Math.floor(state!.pot / 2) + state!.currentBet },
-                { label: "pot", value: state!.pot + state!.currentBet },
-                { label: "all in", value: mySeat.stack + mySeat.bet },
-              ].map((shortcut) => (
-                <button
-                  key={shortcut.label}
-                  type="button"
-                  onClick={() => setRaiseTo(String(shortcut.value))}
-                  className="rounded-lg border border-line bg-mist px-2 py-2 text-[11px] font-bold text-ink-soft hover:text-ink"
-                >
-                  {shortcut.label}
-                </button>
-              ))}
-            </div>
+            {canRaise ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="range"
+                  aria-label="Raise to"
+                  min={minRaiseTo}
+                  max={allInTo}
+                  value={target}
+                  onChange={(event) => setRaiseTo(event.target.value)}
+                  className="min-w-32 flex-1 accent-coral"
+                />
+                <input
+                  inputMode="numeric"
+                  aria-label="Raise to, in tokens"
+                  value={raiseTo}
+                  onChange={(event) => setRaiseTo(event.target.value.replace(/[^0-9]/g, ""))}
+                  className="tnum w-24 rounded-lg border border-line bg-sand/70 px-3 py-2 text-sm font-bold outline-none focus:border-sea/60"
+                />
+                {[
+                  { label: "Min", value: minRaiseTo },
+                  { label: "½ pot", value: Math.floor((state!.pot + toCall) / 2) + state!.currentBet },
+                  { label: "Pot", value: state!.pot + toCall + state!.currentBet },
+                  { label: "All in", value: allInTo },
+                ].map((shortcut) => (
+                  <button
+                    key={shortcut.label}
+                    type="button"
+                    onClick={() =>
+                      setRaiseTo(String(Math.max(minRaiseTo, Math.min(allInTo, shortcut.value))))
+                    }
+                    className="rounded-lg border border-line bg-mist px-2.5 py-2 text-xs font-bold text-ink-soft hover:text-ink"
+                  >
+                    {shortcut.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : (
           <p className="text-sm text-ink-faint">
             {state?.phase === "waiting"
               ? "Waiting for another player."
-              : "Waiting for your turn."}
+              : state?.phase === "showdown"
+                ? "The next hand starts in a few seconds."
+                : mySeat.leaving
+                  ? "You're all in. You'll leave when this hand is over."
+                  : mySeat.inHand && !mySeat.folded
+                    ? `Waiting for ${state?.seats[state.actor ?? -1]?.username ?? "the table"}.`
+                    : "You're in from the next hand."}
           </p>
         )}
       </Panel>

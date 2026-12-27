@@ -113,6 +113,13 @@
       "when": 1787719480666,
       "tag": "0015_browser_ban_and_email_block",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798357200000,
+      "tag": "0016_google_sign_in_and_blackjack_bets",
+      "breakpoints": true
     }
   ]
 }

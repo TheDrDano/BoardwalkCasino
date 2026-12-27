@@ -134,10 +134,10 @@ function assertStake(config: ResolvedConfig, stake: number) {
   // Checked SERVER-SIDE on every bet, not just used to grey out a tile. A
   // disabled game whose endpoint still accepts bets is disabled only for people
   // who reload the page.
-  if (!config.enabled) throw new PlayError("that game is currently unavailable", 423);
-  if (!Number.isInteger(stake)) throw new PlayError("stake must be a whole number of credits");
-  if (stake < config.minBet) throw new PlayError(`minimum bet is ${config.minBet} credits`);
-  if (stake > config.maxBet) throw new PlayError(`maximum bet is ${config.maxBet} credits`);
+  if (!config.enabled) throw new PlayError("That game is closed right now.", 423);
+  if (!Number.isInteger(stake)) throw new PlayError("Bets are in whole tokens.");
+  if (stake < config.minBet) throw new PlayError(`The minimum bet is ${config.minBet.toLocaleString("en-US")} tokens.`);
+  if (stake > config.maxBet) throw new PlayError(`The maximum bet is ${config.maxBet.toLocaleString("en-US")} tokens.`);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -196,7 +196,7 @@ export type SettledBet = {
 export async function placeInstantBet(
   user: User,
   gameKey: string,
-  stake: number,
+  requestedStake: number,
   rawInput: unknown,
 ): Promise<SettledBet> {
   takeToken(user.id);
@@ -205,9 +205,10 @@ export async function placeInstantBet(
   if (!engine) throw new PlayError(`unknown game: ${gameKey}`, 404);
 
   const config = await gameConfig(gameKey);
+  const input = engine.parse(rawInput) as never;
+  const stake = engine.stakeOf ? engine.stakeOf(input) : requestedStake;
   assertStake(config, stake);
 
-  const input = engine.parse(rawInput) as never;
   const pair = await activeSeedPair(user.id);
 
   return db.transaction(async (tx) => {
@@ -370,7 +371,7 @@ export async function startRound(
       .where(and(eq(activeRounds.userId, user.id), eq(activeRounds.game, gameKey)))
       .limit(1);
 
-    if (existing) throw new PlayError("finish your current round first", 409);
+    if (existing) throw new PlayError("Finish your current round first.", 409);
 
     const nonce = await reserveNonce(tx, pair.id);
     await debit(tx, user.id, stake, "bet", { note: gameKey });

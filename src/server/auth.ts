@@ -8,11 +8,10 @@ import { cookies, headers } from "next/headers";
 import { cache } from "react";
 
 import { db } from "@/db";
-import { sessions, users, type Role, type User } from "@/db/schema";
+import { seedPairs, sessions, transactions, users, type Role, type User } from "@/db/schema";
 import { env } from "@/lib/env";
 import { STARTING_BALANCE } from "@shared/chips.mjs";
 import { newClientSeed, hashServerSeed, newServerSeed } from "@shared/fair.mjs";
-import { seedPairs, transactions } from "@/db/schema";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -21,7 +20,15 @@ const BCRYPT_ROUNDS = 12;
 /* -------------------------------------------------------------------------- */
 
 export const hashPassword = (plain: string) => bcrypt.hash(plain, BCRYPT_ROUNDS);
-export const verifyPassword = (plain: string, hash: string) => bcrypt.compare(plain, hash);
+
+/** Compared against when there is no password, so that takes as long as a wrong one. */
+const NO_PASSWORD = "$2b$12$0000000000000000000000000000000000000000000000000000";
+
+/** False when the account has no password, which is the case for one made with Google. */
+export async function verifyPassword(plain: string, hash: string | null): Promise<boolean> {
+  const matches = await bcrypt.compare(plain, hash ?? NO_PASSWORD);
+  return hash !== null && matches;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Sessions                                                                    */
@@ -100,10 +107,10 @@ export const currentUser = cache(async (): Promise<User | null> => {
 /** Throws for signed-out callers. Routes turn that into a 401. */
 export async function requireUser(): Promise<User> {
   const user = await currentUser();
-  if (!user) throw new AuthError("not signed in", 401);
+  if (!user) throw new AuthError("Sign in first.", 401);
   // A banned account keeps its session but cannot act. Destroying the session
   // instead would just look like a bug to the person who was banned.
-  if (user.banned) throw new AuthError(user.banReason ?? "account suspended", 403);
+  if (user.banned) throw new AuthError(user.banReason ?? "This account is suspended.", 403);
   return user;
 }
 
@@ -179,7 +186,7 @@ export const EMAIL_MAX_LENGTH = 254;
  * feed would be indistinguishable from the house talking. Blocking them at
  * signup is cheaper than moderating the consequences.
  */
-const RESERVED = new Set([
+export const RESERVED_USERNAMES = new Set([
   "admin",
   "administrator",
   "dealer",
@@ -198,53 +205,41 @@ const RESERVED = new Set([
   "undefined",
 ]);
 
-export type RegisterResult = { ok: true; user: User } | { ok: false; error: string };
+/** A stable hue per name, so a player keeps the same colour without storing an image. */
+const hueFor = (username: string) =>
+  Number.parseInt(createHash("sha256").update(username).digest("hex").slice(0, 4), 16) % 360;
 
-export async function registerUser(input: {
+/**
+ * Creates an account: the user, the opening balance, its ledger row and the first seed pair.
+ *
+ * All four or none. Someone without a seed pair can't bet, and a balance without a ledger row
+ * breaks reconciliation from the first day.
+ *
+ * @returns null when the username, the email or the Google account is taken
+ */
+export async function createAccount(input: {
   username: string;
-  password: string;
-  email?: string | null;
-}): Promise<RegisterResult> {
+  email: string;
+  /** Null for an account made with Google. */
+  passwordHash: string | null;
+  googleSub?: string;
+}): Promise<User | null> {
   const username = input.username.trim().toLowerCase();
 
-  if (!USERNAME_PATTERN.test(username)) {
-    return { ok: false, error: "Username must be 3-20 characters: lowercase letters, numbers, underscore." };
-  }
-  if (RESERVED.has(username)) {
-    return { ok: false, error: "That username is reserved." };
-  }
-  if (input.password.length < 8) {
-    return { ok: false, error: "Password must be at least 8 characters." };
-  }
-
-  const existing = await db.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
-  if (existing.length > 0) {
-    return { ok: false, error: "That username is taken." };
-  }
-
-  const passwordHash = await hashPassword(input.password);
-
-  // A stable hue per name, so the same player always gets the same avatar
-  // colour without storing an image anywhere.
-  const avatarHue = Number.parseInt(createHash("sha256").update(username).digest("hex").slice(0, 4), 16) % 360;
-
   try {
-    // Account, opening balance, its ledger row and the first seed pair are ONE
-    // transaction. A user with no seed pair cannot place a bet, and a user with
-    // a balance but no matching ledger row breaks reconciliation from the very
-    // first row — neither is a state worth being able to reach.
-    const user = await db.transaction(async (tx) => {
+    return await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(users)
         .values({
           username,
           displayName: input.username.trim(),
-          // Stored lowercase so the email sign-in branch above can match it
-          // with a plain equality test rather than a case-insensitive scan.
-          email: input.email?.trim().toLowerCase() || null,
-          passwordHash,
+          email: input.email.trim().toLowerCase(),
+          // Proven either way: with the emailed code, or by Google.
+          emailVerifiedAt: new Date(),
+          passwordHash: input.passwordHash,
+          googleSub: input.googleSub ?? null,
           balance: STARTING_BALANCE,
-          avatarHue,
+          avatarHue: hueFor(username),
         })
         .returning();
 
@@ -266,12 +261,16 @@ export async function registerUser(input: {
 
       return created;
     });
-
-    return { ok: true, user };
-  } catch {
-    // Almost always the unique index racing another signup of the same name.
-    return { ok: false, error: "That username is taken." };
+  } catch (error) {
+    if (isUniqueViolation(error)) return null;
+    throw error;
   }
+}
+
+/** Postgres refused a duplicate. Drizzle wraps the driver's error, so both are checked. */
+export function isUniqueViolation(error: unknown): boolean {
+  const e = error as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
 }
 
 /**
@@ -299,99 +298,8 @@ export async function authenticate(identifier: string, password: string): Promis
     .where(value.includes("@") ? eq(users.email, value) : eq(users.username, value))
     .limit(1);
 
-  // Hash a dummy password when the user does not exist, so a missing account
-  // and a wrong password take the same time and the login form cannot be used
-  // to enumerate who has an account here.
-  if (!user) {
-    await bcrypt.compare(password, "$2b$12$0000000000000000000000000000000000000000000000000000");
-    return null;
-  }
-
-  const ok = await verifyPassword(password, user.passwordHash);
+  // Checked for a missing account too, so it takes the same time as a wrong password and the
+  // login form can't be used to find out who has an account here.
+  const ok = await verifyPassword(password, user?.passwordHash ?? null);
   return ok ? user : null;
-}
-
-/**
- * Creates the account, given a password that is already hashed.
- *
- * ============================================================================
- * THE SECOND HALF OF SIGNING UP. THE FIRST HALF CREATES NOTHING.
- * ============================================================================
- *
- * `registerUser` above validates and hashes and then creates in one go, which
- * is what the shell tools and the seed script want. The web signup cannot work
- * that way any more: nothing may exist until the emailed code comes back, so
- * the validated details wait in `pending_signups` and this is what turns them
- * into an account.
- *
- * It takes a HASH rather than a password because the plaintext is gone by then
- * — deliberately. It was hashed before the holding row was written, so a
- * pending signup never contains a usable password.
- *
- * The username uniqueness check still happens here, because minutes can pass
- * between the two halves and the name can be taken in between.
- */
-export async function finishRegistration(input: {
-  username: string;
-  passwordHash: string;
-  email: string;
-}): Promise<RegisterResult> {
-  const username = input.username.trim().toLowerCase();
-
-  const existing = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.username, username))
-    .limit(1);
-
-  if (existing.length > 0) {
-    return { ok: false, error: "That username was taken while you were confirming. Pick another." };
-  }
-
-  const avatarHue =
-    Number.parseInt(createHash("sha256").update(username).digest("hex").slice(0, 4), 16) % 360;
-
-  try {
-    // Account, opening balance, its ledger row and the first seed pair are ONE
-    // transaction — the same invariant registerUser keeps. A user with no seed
-    // pair cannot bet, and a balance with no matching ledger row breaks
-    // reconciliation from the very first row.
-    const user = await db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(users)
-        .values({
-          username,
-          displayName: input.username.trim(),
-          email: input.email.trim().toLowerCase(),
-          // Confirmed by definition: this only runs once the code matched.
-          emailVerifiedAt: new Date(),
-          passwordHash: input.passwordHash,
-          balance: STARTING_BALANCE,
-          avatarHue,
-        })
-        .returning();
-
-      await tx.insert(transactions).values({
-        userId: created.id,
-        kind: "signup",
-        amount: STARTING_BALANCE,
-        balanceAfter: STARTING_BALANCE,
-        note: "Welcome bonus",
-      });
-
-      const serverSeed = newServerSeed();
-      await tx.insert(seedPairs).values({
-        userId: created.id,
-        serverSeed,
-        serverSeedHash: hashServerSeed(serverSeed),
-        clientSeed: newClientSeed(),
-      });
-
-      return created;
-    });
-
-    return { ok: true, user };
-  } catch {
-    return { ok: false, error: "That username or email is already taken." };
-  }
 }

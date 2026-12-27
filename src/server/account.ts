@@ -1,17 +1,20 @@
-"use server";
+import "server-only";
 
-import { revalidatePath } from "next/cache";
 import { eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { deleteAvatar, storeAvatar } from "@/server/avatars";
+import { emailBlocked } from "@/server/email-block";
+import { limitPasswordCheck } from "@/server/limits";
 import { auditLog, users } from "@/db/schema";
 import {
   destroySession,
   EMAIL_MAX_LENGTH,
   EMAIL_PATTERN,
   hashPassword,
+  isUniqueViolation,
   requireUser,
+  RESERVED_USERNAMES,
   USERNAME_PATTERN,
   verifyPassword,
 } from "@/server/auth";
@@ -31,25 +34,6 @@ export type AccountState = { error?: string; ok?: string };
 /** A username change every 30 days. See the comment in `changeUsername`. */
 const RENAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
-const RESERVED = new Set([
-  "admin",
-  "administrator",
-  "dealer",
-  "house",
-  "casino",
-  "system",
-  "mod",
-  "moderator",
-  "support",
-  "staff",
-  "owner",
-  "boardwalk",
-  "otm",
-  "bot",
-  "null",
-  "undefined",
-]);
-
 /**
  * Changes the caller's username.
  *
@@ -67,10 +51,7 @@ const RESERVED = new Set([
  * exhausts the namespace for the sake of a rare problem, and the audit row
  * below is what actually answers "who used to be called that".
  */
-export async function changeUsername(
-  _previous: AccountState,
-  formData: FormData,
-): Promise<AccountState> {
+export async function changeUsername(formData: FormData): Promise<AccountState> {
   const user = await requireUser();
 
   const raw = String(formData.get("username") ?? "").trim();
@@ -80,7 +61,7 @@ export async function changeUsername(
   if (!USERNAME_PATTERN.test(username)) {
     return { error: "Usernames are 3-20 characters: lowercase letters, numbers and underscore." };
   }
-  if (RESERVED.has(username)) return { error: "That username is reserved." };
+  if (RESERVED_USERNAMES.has(username)) return { error: "That username is reserved." };
 
   const since = Date.now() - RENAME_COOLDOWN_MS;
   const [lastRename] = await db
@@ -108,7 +89,8 @@ export async function changeUsername(
       // is the lowercase identity used for lookups and uniqueness.
       .set({ username, displayName: raw })
       .where(eq(users.id, user.id));
-  } catch {
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
     return { error: "That username is taken." };
   }
 
@@ -120,15 +102,11 @@ export async function changeUsername(
     meta: { from: user.username, to: username },
   });
 
-  revalidatePath("/me");
   return { ok: `You are now ${raw}.` };
 }
 
 /** Sets or clears the caller's email address. */
-export async function changeEmail(
-  _previous: AccountState,
-  formData: FormData,
-): Promise<AccountState> {
+export async function changeEmail(formData: FormData): Promise<AccountState> {
   const user = await requireUser();
 
   const raw = String(formData.get("email") ?? "").trim().toLowerCase();
@@ -136,10 +114,16 @@ export async function changeEmail(
   // Clearing it is allowed: email is optional here, and an account that never
   // wanted one should be able to take it back off.
   if (!raw) {
-    await db.update(users).set({ email: null }).where(eq(users.id, user.id));
-    revalidatePath("/me");
+    if (user.googleSub && !user.passwordHash) {
+      return { error: "Set a password first, or you could lock yourself out." };
+    }
+    await db
+      .update(users)
+      .set({ email: null, emailVerifiedAt: null })
+      .where(eq(users.id, user.id));
     return { ok: "Email removed." };
   }
+  if (raw === user.email) return { ok: "That's already your email." };
 
   // The same pattern sign-up uses. Two copies is how one of them ended up
   // rejecting every address with an S in it — see EMAIL_PATTERN.
@@ -147,22 +131,24 @@ export async function changeEmail(
     return { error: "That does not look like an email." };
   }
 
+  if (await emailBlocked(raw)) return { error: "That email address can't be used here." };
+
   try {
-    await db.update(users).set({ email: raw }).where(eq(users.id, user.id));
-  } catch {
-    // The partial unique index on email.
+    // Nobody has proven they own the new address, so it doesn't inherit the old one's proof.
+    await db
+      .update(users)
+      .set({ email: raw, emailVerifiedAt: null })
+      .where(eq(users.id, user.id));
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
     return { error: "That email is already on another account." };
   }
 
-  revalidatePath("/me");
   return { ok: "Email saved. You can now sign in with it." };
 }
 
 /** Changes the caller's password, after proving they know the current one. */
-export async function changePassword(
-  _previous: AccountState,
-  formData: FormData,
-): Promise<AccountState> {
+export async function changePassword(formData: FormData): Promise<AccountState> {
   const user = await requireUser();
 
   const current = String(formData.get("current") ?? "");
@@ -171,9 +157,13 @@ export async function changePassword(
   if (next.length < 8) return { error: "New password must be at least 8 characters." };
 
   // Requiring the current password is what stops a borrowed unlocked laptop
-  // from becoming a permanent account takeover.
-  if (!(await verifyPassword(current, user.passwordHash))) {
-    return { error: "That is not your current password." };
+  // from becoming a permanent account takeover. An account made with Google
+  // has none yet, so the first one can simply be set.
+  if (user.passwordHash) {
+    limitPasswordCheck(user.id);
+    if (!(await verifyPassword(current, user.passwordHash))) {
+      return { error: "That is not your current password." };
+    }
   }
 
   await db
@@ -187,7 +177,17 @@ export async function changePassword(
   // apart, no email to warn on, and no real money at stake. Signing someone
   // out of the phone in their pocket because they tidied up a password on a
   // laptop is the worse default here.
-  return { ok: "Password changed." };
+  return { ok: user.passwordHash ? "Password changed." : "Password set. You can sign in with it now." };
+}
+
+/** Disconnects Google. Refused while it's the only way in. */
+export async function disconnectGoogle(): Promise<AccountState> {
+  const user = await requireUser();
+  if (!user.googleSub) return { ok: "Google isn't connected." };
+  if (!user.passwordHash) return { error: "Set a password first, or you couldn't sign in again." };
+
+  await db.update(users).set({ googleSub: null }).where(eq(users.id, user.id));
+  return { ok: "Google disconnected." };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -208,16 +208,12 @@ export async function changePassword(
  * the worst case is an orphaned file, which costs a few kilobytes and nothing
  * else.
  */
-export async function changeAvatar(
-  _previous: AccountState,
-  formData: FormData,
-): Promise<AccountState> {
+export async function changeAvatar(formData: FormData): Promise<AccountState> {
   const user = await requireUser();
 
   if (formData.get("remove") === "true") {
     await db.update(users).set({ avatarKey: null }).where(eq(users.id, user.id));
     await deleteAvatar(user.avatarKey);
-    revalidatePath("/me");
     return { ok: "Picture removed." };
   }
 
@@ -232,7 +228,6 @@ export async function changeAvatar(
   await db.update(users).set({ avatarKey: stored.key }).where(eq(users.id, user.id));
   await deleteAvatar(user.avatarKey);
 
-  revalidatePath("/me");
   return { ok: "Picture updated." };
 }
 
@@ -272,10 +267,7 @@ export async function changeAvatar(
  *    A draw that has already paid out is a historical fact about the house's
  *    books, not personal data hanging off a profile.
  */
-export async function deleteAccount(
-  _previous: AccountState,
-  formData: FormData,
-): Promise<AccountState> {
+export async function deleteAccount(formData: FormData): Promise<AccountState> {
   const user = await requireUser();
 
   const password = String(formData.get("password") ?? "");
@@ -288,8 +280,11 @@ export async function deleteAccount(
     return { error: `Type ${user.displayName} exactly to confirm.` };
   }
 
-  if (!(await verifyPassword(password, user.passwordHash))) {
-    return { error: "That password is not correct." };
+  if (user.passwordHash) {
+    limitPasswordCheck(user.id);
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      return { error: "That password is not correct." };
+    }
   }
 
   // An owner deleting themselves when they are the only one locks everybody out
@@ -320,6 +315,7 @@ export async function deleteAccount(
           where cb.user_id = ${user.id} and r.ended_at is null)
       + (select count(*) from roulette_bets rb
           where rb.user_id = ${user.id} and rb.settled = false)
+      + (select count(*) from blackjack_bets where user_id = ${user.id} and not settled)
     )::int as live
   `);
 
@@ -352,7 +348,6 @@ export async function deleteAccount(
   await deleteAvatar(user.avatarKey);
 
   await destroySession();
-  revalidatePath("/", "layout");
 
   return { ok: "deleted" };
 }

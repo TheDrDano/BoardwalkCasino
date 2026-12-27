@@ -39,6 +39,7 @@ export type FeltSeat = {
   folded: boolean;
   allIn: boolean;
   lastAction: string | null;
+  leaving: boolean;
   inHand: boolean;
   cardCount: number;
   cards: number[] | null;
@@ -53,6 +54,7 @@ export function PokerFelt({
   board,
   pot,
   meId,
+  winners,
   canSit,
   onSit,
 }: {
@@ -63,6 +65,8 @@ export function PokerFelt({
   board: number[];
   pot: number;
   meId: string | undefined;
+  /** Seats that won the hand that just ended. */
+  winners: Set<number>;
   canSit: boolean;
   onSit: (seatIndex: number) => void;
 }) {
@@ -72,6 +76,16 @@ export function PokerFelt({
   const mySeatIndex = seats.findIndex((seat) => seat?.userId === meId);
   const rotation = mySeatIndex >= 0 ? mySeatIndex : 0;
 
+  const phaseLabel: Record<string, string> = {
+    waiting: "Waiting for players",
+    preflop: "Before the flop",
+    flop: "Flop",
+    turn: "Turn",
+    river: "River",
+    runout: "All in",
+    showdown: "Showdown",
+  };
+
   const position = (index: number) => {
     // Rotate so `rotation` lands at the bottom centre, then walk clockwise.
     const slot = (index - rotation + count) % count;
@@ -80,13 +94,15 @@ export function PokerFelt({
     // A wider-than-tall ellipse, inset so seats sit ON the rail rather than
     // outside the felt.
     return {
-      left: `${50 + Math.cos(angle) * 42}%`,
-      top: `${50 + Math.sin(angle) * 38}%`,
+      left: 50 + Math.cos(angle) * 41,
+      top: 50 + Math.sin(angle) * 38,
     };
   };
 
-  const Seat = ({ seat, index }: { seat: FeltSeat | null; index: number }) => {
-    const isActor = actor === index && phase !== "waiting" && phase !== "showdown";
+  // A plain function, not a component. A component defined in here is a new type on every render,
+  // so React threw every seat away and dealt all the cards again with each message.
+  const renderSeat = (seat: FeltSeat | null, index: number) => {
+    const isActor = actor === index;
     const isMe = seat?.userId === meId;
 
     if (!seat) {
@@ -95,7 +111,7 @@ export function PokerFelt({
           type="button"
           disabled={!canSit}
           onClick={() => onSit(index)}
-          className="w-[104px] rounded-xl border-2 border-dashed border-line bg-paper/70 py-2 text-[11px] font-bold text-ink-faint backdrop-blur transition-colors hover:border-sea hover:text-sea disabled:opacity-40"
+          className="w-[112px] rounded-xl border-2 border-dashed border-line bg-paper/70 py-3 text-xs font-bold text-ink-faint backdrop-blur transition-colors hover:border-sea hover:text-sea disabled:opacity-40"
         >
           Sit here
         </button>
@@ -105,13 +121,15 @@ export function PokerFelt({
     return (
       <div
         className={cn(
-          "felt-piece w-[112px] rounded-xl border-2 bg-paper/95 p-1.5 backdrop-blur transition-all",
-          isActor
-            ? "border-sea shadow-sea/25"
+          "felt-piece w-[120px] rounded-xl border-2 bg-paper/95 p-1.5 backdrop-blur transition-all",
+          winners.has(index)
+            ? "border-grass ring-2 ring-grass"
+            : isActor
+            ? "border-sea ring-2 ring-sea"
             : seat.folded
               ? "border-line/50 opacity-45"
               : "border-line",
-          isMe && "ring-2 ring-sunshine",
+          isMe && !isActor && !winners.has(index) && "ring-2 ring-sunshine",
         )}
       >
         <div className="flex items-center gap-1.5">
@@ -125,7 +143,7 @@ export function PokerFelt({
             <p className="truncate text-[11px] font-bold leading-tight text-ink">
               {seat.username}
             </p>
-            <Chips credits={seat.stack} compact className="text-[10px] text-sunshine-deep" />
+            <Chips credits={seat.stack} compact className="text-[11px] text-ink" />
           </div>
           {button === index ? (
             <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-ink bg-paper text-[8px] font-black text-ink">
@@ -134,10 +152,16 @@ export function PokerFelt({
           ) : null}
         </div>
 
-        <div className="mt-1 flex justify-center gap-0.5">
+        <div className="mt-1 flex min-h-12 justify-center gap-1">
           {seat.cards
             ? seat.cards.map((card, i) => (
-                <PlayingCard key={cardKey(i, card)} card={card} size="sm" dealt />
+                <PlayingCard
+                  key={cardKey(i, card)}
+                  card={card}
+                  size="sm"
+                  dealt
+                  className={seat.folded ? "opacity-50" : undefined}
+                />
               ))
             : seat.cardCount > 0 && !seat.folded
               ? Array.from({ length: seat.cardCount }).map((_, i) => (
@@ -146,16 +170,16 @@ export function PokerFelt({
               : null}
         </div>
 
-        {seat.lastAction || seat.hand ? (
-          <p
-            className={cn(
-              "mt-0.5 truncate text-center text-[9px] font-black uppercase tracking-wide",
-              seat.hand ? "text-grass" : "text-ink-faint",
-            )}
-          >
-            {seat.hand ?? (seat.allIn ? "all in" : seat.lastAction)}
-          </p>
-        ) : null}
+        <p
+          className={cn(
+            "mt-0.5 min-h-4 truncate text-center text-[11px] font-black capitalize",
+            winners.has(index) ? "text-grass" : "text-ink-soft",
+          )}
+        >
+          {seat.leaving
+            ? "leaving"
+            : (seat.hand ?? (seat.allIn ? "all in" : seat.folded ? "folded" : seat.lastAction))}
+        </p>
       </div>
     );
   };
@@ -181,13 +205,13 @@ export function PokerFelt({
         {/* Board and pot, dead centre. */}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-white/70 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">
-            {phase === "waiting" ? "waiting for players" : phase}
+            {phaseLabel[phase] ?? phase}
           </p>
 
           <div className="flex gap-1.5">
             {[0, 1, 2, 3, 4].map((i) => (
               <PlayingCard
-                key={i}
+                key={cardKey(i, board[i] ?? null)}
                 card={board[i] ?? null}
                 dealt={board[i] !== undefined}
                 className={board[i] !== undefined ? "felt-piece" : undefined}
@@ -207,28 +231,24 @@ export function PokerFelt({
 
         {/* Seats on the rim, each with the chips they have pushed forward. */}
         {seats.map((seat, index) => {
-          const pos = position(index);
+          const { left, top } = position(index);
 
           return (
-            <div
-              key={index}
-              className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={pos}
-            >
-              <Seat seat={seat} index={index} />
+            <div key={index}>
+              <div
+                className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+                style={{ left: `${left}%`, top: `${top}%` }}
+              >
+                {renderSeat(seat, index)}
+              </div>
 
-              {/* Committed chips sit BETWEEN the player and the middle, which is
-                  where they are on a real table and what makes the betting
-                  readable at a glance. */}
+              {/* The bet sits between the player and the middle, as on a real table. */}
               {seat && seat.bet > 0 ? (
                 <span
-                  className="absolute left-1/2 -translate-x-1/2"
-                  style={
-                    // Push toward the centre of the oval.
-                    Number(pos.top.replace("%", "")) > 50 ? { bottom: "100%" } : { top: "100%" }
-                  }
+                  className="absolute -translate-x-1/2 -translate-y-1/2"
+                  style={{ left: `${50 + (left - 50) * 0.56}%`, top: `${50 + (top - 50) * 0.5}%` }}
                 >
-                  <ChipStack credits={seat.bet} size={18} />
+                  <ChipStack credits={seat.bet} size={18} amountClassName="text-white" />
                 </span>
               ) : null}
             </div>
@@ -243,11 +263,11 @@ export function PokerFelt({
       <div className="sm:hidden">
         <div className="mb-3 rounded-2xl border-4 border-sunshine-deep/70 bg-table-green p-4 text-center">
           <p className="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-white/60">
-            {phase === "waiting" ? "waiting for players" : phase}
+            {phaseLabel[phase] ?? phase}
           </p>
           <div className="flex justify-center gap-1.5">
             {[0, 1, 2, 3, 4].map((i) => (
-              <PlayingCard key={i} card={board[i] ?? null} dealt={board[i] !== undefined} />
+              <PlayingCard key={cardKey(i, board[i] ?? null)} card={board[i] ?? null} dealt={board[i] !== undefined} />
             ))}
           </div>
           {pot > 0 ? (
@@ -260,7 +280,7 @@ export function PokerFelt({
         <div className="grid grid-cols-2 gap-2">
           {seats.map((seat, index) => (
             <div key={index} className="flex items-center gap-2">
-              <Seat seat={seat} index={index} />
+              {renderSeat(seat, index)}
               {seat && seat.bet > 0 ? <ChipStack credits={seat.bet} size={16} /> : null}
             </div>
           ))}

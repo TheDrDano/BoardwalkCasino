@@ -20,14 +20,17 @@ function required(name: string, fallback?: string): string {
 export const env = {
   databaseUrl: required("DATABASE_URL", "postgres://casino:casino@localhost:5434/casino"),
 
-  appUrl: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3030",
+  /** The address players use, on Cloudflare. Google sends people back here. */
+  appUrl: (process.env.CASINO_APP_URL ?? "http://localhost:8787").replace(/\/+$/, ""),
 
-  /**
-   * Where the browser opens its WebSocket. Public by necessity — the client has
-   * to know the address. Empty means "same origin, /ws", which is what the
-   * Caddy deployment uses.
-   */
-  realtimeUrl: process.env.NEXT_PUBLIC_REALTIME_URL ?? "",
+  /** Where rented browsers are served from. */
+  browserUrl: (process.env.CASINO_BROWSER_URL ?? "https://b-casino.otmstudio.xyz").replace(/\/+$/, ""),
+
+  /** Both or neither. Without them the Google button isn't shown. */
+  google:
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET }
+      : null,
 
   sessionCookieName: process.env.SESSION_COOKIE_NAME ?? "casino_session",
   sessionTtlDays: Number(process.env.SESSION_TTL_DAYS ?? 30),

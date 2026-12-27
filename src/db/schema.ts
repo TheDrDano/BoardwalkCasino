@@ -73,7 +73,11 @@ export const users = pgTable(
     /** Wrong guesses against the current code. */
     emailCodeTries: smallint("email_code_tries").notNull().default(0),
 
-    passwordHash: text("password_hash").notNull(),
+    /** Null for an account made with Google that never set a password. */
+    passwordHash: text("password_hash"),
+
+    /** Google's permanent id for this person, or null. Never match a sign-in on email. */
+    googleSub: text("google_sub"),
 
     role: text("role").notNull().default("player"), // player | mod | admin | owner
 
@@ -167,6 +171,9 @@ export const users = pgTable(
     uniqueIndex("users_email_key")
       .on(table.email)
       .where(sql`${table.email} is not null`),
+    uniqueIndex("users_google_sub_key")
+      .on(table.googleSub)
+      .where(sql`${table.googleSub} is not null`),
     index("users_balance_idx").on(table.balance),
     index("users_total_won_idx").on(table.totalWon),
   ],
@@ -617,6 +624,25 @@ export const blackjackTables = pgTable("blackjack_tables", {
   enabled: boolean("enabled").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(100),
 });
+
+/** Bets on a live hand, kept so a restart can refund them. See migration 0016. */
+export const blackjackBets = pgTable(
+  "blackjack_bets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tableId: uuid("table_id")
+      .notNull()
+      .references(() => blackjackTables.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Everything staked on the hand so far: the bet, doubles, splits and insurance. */
+    stake: bigint("stake", { mode: "number" }).notNull(),
+    settled: boolean("settled").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("blackjack_bets_open_idx").on(table.userId).where(sql`not ${table.settled}`)],
+);
 
 /* -------------------------------------------------------------------------- */
 /* Sweepstakes                                                                 */
