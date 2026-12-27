@@ -1,8 +1,9 @@
 import { asc } from "drizzle-orm";
 
 import { requireOperator } from "@/app/admin/guard";
-import { ActionForm, Field, inputClass, Submit } from "@/components/admin/form";
+import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { PageTitle } from "@/components/admin/parts";
+import { inputClass } from "@/components/admin/styles";
 import { Icon } from "@/components/icons";
 import { Panel } from "@/components/ui";
 import { db } from "@/db";

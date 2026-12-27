@@ -3,9 +3,10 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { requireOperator } from "@/app/admin/guard";
-import { ActionForm, Field, inputClass, Submit } from "@/components/admin/form";
+import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { BetTable, Empty, LogList, Profit, Section, td, th } from "@/components/admin/parts";
 import { isMuted, PlayerBadges } from "@/components/admin/player-badges";
+import { inputClass } from "@/components/admin/styles";
 import { Avatar, Chips, Stat } from "@/components/ui";
 import type { User } from "@/db/schema";
 import { cn, timeAgo } from "@/lib/utils";
@@ -81,7 +82,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         <Stat label="Level" value={levelFor(player.totalWagered, player.levelOverride).level} />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.3fr]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[1fr_1.3fr]">
         <div className="space-y-5">
           {admin ? (
             <Section title="Tokens">
@@ -124,13 +125,10 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           {admin ? (
             <Section title="Level and role">
               <div className="space-y-4">
-                <ActionForm
-                  key={`level-${player.levelOverride}`}
-                  action={setLevel}
-                  fields={{ userId: player.id }}
-                >
+                <ActionForm action={setLevel} fields={{ userId: player.id }}>
                   <Field label="Level" className="min-w-48 flex-1">
                     <select
+                      key={player.levelOverride}
                       name="level"
                       defaultValue={player.levelOverride ?? ""}
                       className={cn(inputClass, "w-full")}
@@ -147,9 +145,14 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
                 </ActionForm>
 
                 {owner && player.id !== actor.id ? (
-                  <ActionForm key={`role-${player.role}`} action={setRole} fields={{ userId: player.id }}>
+                  <ActionForm action={setRole} fields={{ userId: player.id }}>
                     <Field label="Role" className="min-w-48 flex-1">
-                      <select name="role" defaultValue={player.role} className={cn(inputClass, "w-full")}>
+                      <select
+                        key={player.role}
+                        name="role"
+                        defaultValue={player.role}
+                        className={cn(inputClass, "w-full")}
+                      >
                         <option value="player">Player</option>
                         <option value="mod">Mod: mutes, tables, chat</option>
                         <option value="admin">Admin: also tokens, bans, games</option>
@@ -253,7 +256,7 @@ function Access({ player, admin }: { player: User; admin: boolean }) {
         title="Chat"
         state={muted ? `Muted until ${player.mutedUntil!.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : "Can chat"}
       >
-        <ActionForm key={String(muted)} action={muteUser} fields={muted ? { ...fields, minutes: "0" } : fields}>
+        <ActionForm action={muteUser} fields={muted ? { ...fields, minutes: "0" } : fields}>
           {muted ? (
             <Submit tone="good">Let them chat</Submit>
           ) : (
@@ -276,7 +279,6 @@ function Access({ player, admin }: { player: User; admin: boolean }) {
         state={player.tableBanned ? `Barred: ${player.tableBanReason}` : "Can sit at poker and blackjack tables"}
       >
         <ActionForm
-          key={String(player.tableBanned)}
           action={setTableBan}
           fields={{ ...fields, banned: String(!player.tableBanned) }}
         >
@@ -296,7 +298,6 @@ function Access({ player, admin }: { player: User; admin: boolean }) {
             }
           >
             <ActionForm
-              key={String(player.browserBanned)}
               action={setBrowserBan}
               fields={{ ...fields, banned: String(!player.browserBanned) }}
             >
@@ -312,7 +313,6 @@ function Access({ player, admin }: { player: User; admin: boolean }) {
             state={player.banned ? `Banned: ${player.banReason}` : "Can sign in and play"}
           >
             <ActionForm
-              key={String(player.banned)}
               action={setBanned}
               fields={{ ...fields, banned: String(!player.banned) }}
             >

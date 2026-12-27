@@ -1,9 +1,9 @@
 import Link from "next/link";
 
 import { requireOperator } from "@/app/admin/guard";
-import { inputClass } from "@/components/admin/form";
 import { Empty, PageTitle, PlayerLink, Profit, Tabs, td, th } from "@/components/admin/parts";
 import { PlayerBadges } from "@/components/admin/player-badges";
+import { inputClass } from "@/components/admin/styles";
 import { Chips, Panel } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/utils";
 import { findPlayers, PLAYER_SORTS, PLAYER_VIEWS } from "@/server/admin/queries";

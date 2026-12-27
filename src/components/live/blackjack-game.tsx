@@ -227,26 +227,16 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
       <JoinNotice feature="liveTables" what="Live Blackjack" />
 
       {/*
-        A BLACKJACK TABLE IS A HALF-ROUND, NOT A RECTANGLE.
-        ====================================================================
-        This was a rounded rectangle with a vertical gradient running from
-        washed-out felt to the page background -- the shape of a panel rather
-        than of a table, with the dealer standing at the flat top edge of a
-        card.
-
-        The real shape is a half-round: the dealer at the straight edge, the
-        players around the curve. The layers are the same four as the poker
-        oval (see the .felt-* rules in globals.css) and only the radius
-        differs, so both tables are lit by the same rules and read as
-        furniture from the same room.
+        The dealer's side is straight and the players' side curves. Not more than this: with a
+        rounder table the first and last seat stick out over the edge.
       */}
-      <div className="relative mb-4 overflow-hidden rounded-t-[3rem] rounded-b-[14rem] p-4 sm:p-8">
-        <div className="felt-rail absolute inset-0 rounded-t-[3rem] rounded-b-[14rem]" />
-        <div className="felt-surface absolute inset-[10px] rounded-t-[2.6rem] rounded-b-[13rem]" />
-        <div className="felt-nap pointer-events-none absolute inset-[10px] rounded-t-[2.6rem] rounded-b-[13rem] opacity-70" />
+      <div className="relative mb-4 overflow-hidden rounded-[3rem] p-4 sm:rounded-b-[6rem] sm:p-8 sm:pb-10">
+        <div className="felt-rail absolute inset-0 rounded-[3rem] sm:rounded-b-[6rem]" />
+        <div className="felt-surface absolute inset-[10px] rounded-[2.4rem] sm:rounded-b-[5.4rem]" />
+        <div className="felt-nap pointer-events-none absolute inset-[10px] rounded-[2.4rem] opacity-70 sm:rounded-b-[5.4rem]" />
         {/* The insurance line, where it sits on a real table: an arc in front
             of the dealer, not a border around the whole surface. */}
-        <div className="felt-ring pointer-events-none absolute inset-x-[12%] top-[30%] bottom-[14%] rounded-b-[11rem] rounded-t-[2rem]" />
+        <div className="felt-ring pointer-events-none absolute inset-x-[12%] top-[30%] bottom-[14%] rounded-b-[5rem] rounded-t-[2rem]" />
 
         <div className="relative">
         <div className="mb-8 text-center">
@@ -292,7 +282,11 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
                   type="button"
                   disabled={!signedIn || !unlocked || Boolean(mySeat)}
                   onClick={() => send({ t: "bj:sit", tableId, seat: index })}
-                  className="min-h-32 rounded-xl border-2 border-dashed border-white/40 bg-black/15 text-sm font-bold text-white transition-colors enabled:hover:border-sunshine enabled:hover:text-sunshine disabled:cursor-default disabled:opacity-50"
+                  className={cn(
+                    "min-h-32 rounded-xl border-2 border-dashed border-white/40 bg-black/15 text-sm font-bold text-white transition-colors enabled:hover:border-sunshine enabled:hover:text-sunshine disabled:cursor-default disabled:opacity-50",
+                    // On a phone, empty seats would push your buttons off the screen.
+                    mySeat && "hidden sm:block",
+                  )}
                 >
                   {mySeat || !unlocked ? "Empty" : "Sit here"}
                 </button>

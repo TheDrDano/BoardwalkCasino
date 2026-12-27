@@ -1,6 +1,6 @@
 import { requireOperator } from "@/app/admin/guard";
-import { inputClass } from "@/components/admin/form";
 import { BetTable, PageTitle } from "@/components/admin/parts";
+import { inputClass } from "@/components/admin/styles";
 import { Panel } from "@/components/ui";
 import { GAMES, GAMES_BY_KEY } from "@/lib/games";
 import { cn } from "@/lib/utils";

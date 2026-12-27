@@ -1,8 +1,9 @@
 import { desc, sql } from "drizzle-orm";
 
 import { requireOperator } from "@/app/admin/guard";
-import { ActionForm, Field, inputClass, Submit } from "@/components/admin/form";
+import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { Empty, PageTitle, Section } from "@/components/admin/parts";
+import { inputClass } from "@/components/admin/styles";
 import { db } from "@/db";
 import { bannedEmails, users } from "@/db/schema";
 import { cn, timeAgo } from "@/lib/utils";
@@ -39,7 +40,7 @@ export default async function EmailPage() {
         </p>
       )}
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Section title="Write to players" note={`${reach.count} players have an email address.`}>
           {hasRole(actor, "owner") ? (
             <ActionForm action={sendPlayerEmail} className="flex-col items-stretch gap-3">

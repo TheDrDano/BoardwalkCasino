@@ -123,9 +123,6 @@ export function Submit({
   );
 }
 
-export const inputClass =
-  "h-9 min-w-0 rounded-lg border-2 border-line bg-paper px-2.5 text-sm text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-sea";
-
 export function Field({
   label,
   className,

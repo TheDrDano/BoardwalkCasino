@@ -95,7 +95,7 @@ export default async function OverviewPage() {
         <Stat label="House result" value={<Profit credits={today.result} />} />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
         <Section title="Games" note="What was bet, and what the house kept of it" flush>
           {today.byGame.length === 0 ? (
             <Empty>No bets in the last 24 hours.</Empty>

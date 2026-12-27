@@ -39,6 +39,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   );
   useFollow(state);
 
+  // Kept here because React empties a form after it's sent, also when the password was wrong.
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+
   // Already signed in: there's nothing to do here.
   useEffect(() => {
     if (user && !state.next) router.replace("/");
@@ -100,6 +104,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             */}
             <input
               name="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
@@ -138,14 +144,13 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               <input
                 name="email"
                 type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
                 autoComplete="email"
                 required
                 maxLength={254}
                 className="w-full rounded-xl border border-line bg-sand/70 px-3 py-2.5 outline-none focus:border-sea/60"
               />
-              {/* Required now. The barrier to making an account IS the
-                  anti-abuse control for the cache, the draws and the level
-                  unlocks — see the comment on the column. */}
               <span className="mt-1 block text-[11px] text-ink-faint">
                 We send a six-digit code to confirm it.
               </span>

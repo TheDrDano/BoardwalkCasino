@@ -2,8 +2,9 @@ import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import Link from "next/link";
 
 import { requireOperator } from "@/app/admin/guard";
-import { ActionForm, Field, inputClass, Submit } from "@/components/admin/form";
+import { ActionForm, Field, Submit } from "@/components/admin/form";
 import { Empty, PageTitle, Section, Tabs, td, th } from "@/components/admin/parts";
+import { inputClass } from "@/components/admin/styles";
 import { Panel } from "@/components/ui";
 import { db } from "@/db";
 import { browserBlocklist, browserRequests, browserSearches, browserSessions, users } from "@/db/schema";
@@ -53,7 +54,6 @@ export default async function BrowsersPage({
         </div>
         {admin ? (
           <ActionForm
-            key={String(paused.on)}
             action={setBrowsersPaused}
             fields={{ paused: String(!paused.on) }}
           >
