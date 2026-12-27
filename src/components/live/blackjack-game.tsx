@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { useEffect, useState } from "react";
 
-import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
+import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
 import {
   Avatar,
   Badge,
@@ -104,6 +104,7 @@ type TableSummary = {
 
 export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
   const { send, me, balance, status } = useRealtime();
+  const waiting = useWaitingText();
 
   const [tables, setTables] = useState<TableSummary[]>([]);
   const [tableId, setTableId] = useState<string | null>(null);
@@ -162,7 +163,7 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
         <div className="grid gap-3 sm:grid-cols-2">
           {tables.length === 0 ? (
             <Panel className="text-center text-sm text-ink-faint sm:col-span-2">
-              {status === "open" ? "No tables running." : "Connecting…"}
+              {status === "open" ? "No tables running." : waiting}
             </Panel>
           ) : (
             tables.map((table) => (

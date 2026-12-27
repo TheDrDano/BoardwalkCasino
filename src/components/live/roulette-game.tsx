@@ -9,7 +9,7 @@ import { TableChat } from "@/components/live/table-chat";
 import { Fit, type Size } from "@/components/play/fit";
 import { RouletteFelt, type Spot } from "@/components/play/roulette-felt";
 import { RouletteWheel, type Spin } from "@/components/play/roulette-wheel";
-import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
+import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
 import { Avatar, Badge, Button, Chips, Panel, StakeInput } from "@/components/ui";
 import { addChip, liftChip } from "@/lib/layout-bets";
 import { cn } from "@/lib/utils";
@@ -46,6 +46,7 @@ export function LiveRouletteGame({
   maxBet: number;
 }) {
   const { send, balance, me } = useRealtime();
+  const waiting = useWaitingText();
   const unlocked = useUnlocked("liveRounds");
 
   const [phase, setPhase] = useState<"loading" | "betting" | "spinning" | "result">("loading");
@@ -155,7 +156,7 @@ export function LiveRouletteGame({
           <div className="space-y-2 text-center">
             <p className="text-sm font-black text-ink">
               {phase === "loading"
-                ? "Connecting…"
+                ? waiting
                 : phase === "betting"
                   ? `Bets close in ${Math.ceil(seconds)}s`
                   : phase === "spinning"
@@ -261,7 +262,7 @@ export function LiveRouletteGame({
                   <RouletteWheel
                     spin={spin}
                     className="w-[min(100%,330px)]"
-                    idleLabel={phase === "loading" ? "Connecting" : "Next spin starts soon"}
+                    idleLabel={phase === "loading" ? waiting : "Next spin starts soon"}
                   />
                   {history.length > 0 ? (
                     <div className="flex-1">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
+import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
 import { Avatar, Badge, Button, Chips, Multiplier, Panel, StakeInput } from "@/components/ui";
 import { TableChat } from "@/components/live/table-chat";
 import { parseChips } from "@shared/chips.mjs";
@@ -53,6 +53,7 @@ export function CrashGame({
   enabled: boolean;
 }) {
   const { send, balance, status } = useRealtime();
+  const waiting = useWaitingText();
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [multiplier, setMultiplier] = useState(1);
@@ -452,7 +453,7 @@ export function CrashGame({
                   </p>
                 ) : (
                   <p className="text-sm text-ink-faint">
-                    {status === "open" ? "Waiting for the next round…" : "Connecting…"}
+                    {status === "open" ? "Waiting for the next round…" : waiting}
                   </p>
                 )}
               </div>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
-import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
+import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
 import { Avatar, Button } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -51,6 +51,7 @@ export function ChatBox({
   className?: string;
 }) {
   const { send, status } = useRealtime();
+  const waiting = useWaitingText();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +117,7 @@ export function ChatBox({
       <div ref={scrollRef} onScroll={onScroll} className="flex-1 space-y-2 overflow-y-auto p-3">
         {messages.length === 0 ? (
           <p className="pt-8 text-center text-xs text-ink-faint">
-            {status === "open" ? emptyLabel : "Connecting…"}
+            {status === "open" ? emptyLabel : waiting}
           </p>
         ) : (
           messages.map((message) => (
@@ -159,7 +160,7 @@ export function ChatBox({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={240}
-            placeholder={status === "open" ? placeholder : "Connecting…"}
+            placeholder={status === "open" ? placeholder : waiting}
             disabled={status !== "open"}
             className="min-w-0 flex-1 rounded-lg border border-line bg-sand/70 px-3 py-2 text-sm outline-none focus:border-sea/50 disabled:opacity-50"
           />

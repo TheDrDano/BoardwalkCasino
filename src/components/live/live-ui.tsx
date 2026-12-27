@@ -69,7 +69,7 @@ export function JoinNotice({ feature, what }: { feature: keyof typeof UNLOCKS; w
   if (!user) {
     return (
       <Panel className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-ink-soft">You can watch. Sign in to play.</p>
+        <p className="text-sm text-ink-soft">Live tables are for players. Sign in to watch and play.</p>
         <span className="flex gap-2">
           <Link href="/login">
             <Button variant="ghost">Sign in</Button>

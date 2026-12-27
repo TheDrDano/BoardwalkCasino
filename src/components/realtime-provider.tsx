@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useSession } from "@/components/session";
 
 /**
  * The single WebSocket connection for the whole app.
@@ -260,4 +261,10 @@ export function useChannel(channel: string | null, handler: Handler) {
     // does not tear down and re-establish the subscription on every render.
     return subscribe(channel, (message) => handlerRef.current(message));
   }, [channel, subscribe]);
+}
+
+/** What to say while there's no live connection. Signed out, there won't be one. */
+export function useWaitingText(): string {
+  const { user, status } = useSession();
+  return status === "ready" && !user ? "Sign in to see it live" : "Connecting…";
 }
