@@ -27,6 +27,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Shows a banner when maintenance is planned for the casino on the status page. That
+            address also has to be allowed in public/_headers. */}
+        <script src="https://status.cdworks.us/banner.js" data-sites="boardwalk-casino" defer />
       </head>
       <body className="min-h-dvh">
         <SiteShell>{children}</SiteShell>
