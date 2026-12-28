@@ -2,11 +2,13 @@
 
 # Boardwalk Casino
 
-A play-money casino with 17 games, four of them live against other players. Tokens are free. They can't be bought or cashed out, and there are no payments anywhere in it.
+A play-money casino with 16 games, four of them live against other players. Tokens are free. They can't be bought or cashed out, and there are no payments anywhere in it.
 
 The pages are on Cloudflare. Everything that matters runs at home: the rules, the random numbers, the balances and the live tables. The two talk through [OSapi](https://github.com/Chupp-Development-Works/OSapi-api-gateway), so no port at home is open to the internet.
 
 ![The lobby](docs/lobby.png)
+
+![Live roulette, with four players at the table](docs/roulette.png)
 
 **Install it:** [follow the four steps](#set-it-up). The button for the Cloudflare part is in [step 3](#3-put-the-site-on-cloudflare).
 

@@ -12,6 +12,7 @@ import {
 import { findMembers } from "./members.mjs";
 import { withOverlay } from "./overlay.mjs";
 import {
+  blockedSearchPage,
   bannedPage,
   endedPage,
   brokePage,
@@ -277,32 +278,6 @@ async function reportSearch(slot, term) {
   }
 }
 
-/** The page a refused search lands on. Plain, so nothing here can be injected. */
-function refusalPage(term, reason) {
-  const safe = String(term)
-    .slice(0, 120)
-    .replace(/[<>&"']/g, (character) => `&#${character.charCodeAt(0)};`);
-
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<title>Search blocked</title>
-<style>
-  body{font:16px/1.6 system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;
-       display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}
-  main{max-width:34rem;text-align:center}
-  h1{font-size:1.4rem;margin:0 0 .5rem}
-  code{background:#eee;padding:.15rem .4rem;border-radius:4px}
-  p{color:#555}
-</style></head>
-<body><main>
-  <h1>That search is blocked</h1>
-  <p>Reason: <strong>${reason}</strong></p>
-  <p>You searched for <code>${safe}</code>. It has been recorded.</p>
-  <p>Every search made in this browser is logged and can be read by the operators.</p>
-</main></body></html>`;
-}
-
-
 /* -------------------------------------------------------------------------- */
 /* Serving                                                                     */
 /* -------------------------------------------------------------------------- */
@@ -374,7 +349,7 @@ const server = createServer(async (req, res) => {
     const { refused } = await reportSearch(slot, term);
 
     if (refused) {
-      plain(res, 403, refusalPage(term, refused));
+      plain(res, 403, blockedSearchPage(term, refused));
       return;
     }
 

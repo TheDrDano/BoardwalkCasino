@@ -6,7 +6,7 @@ import { Empty, LogList, PageTitle, Profit, Section, td, th } from "@/components
 import { Chips, Stat } from "@/components/ui";
 import { db } from "@/db";
 import { gameConfigs } from "@/db/schema";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { gameName } from "@/lib/games";
 import { cn } from "@/lib/utils";
 import { auditTrail, houseToday, liveStatus, wrongBalances } from "@/server/admin/queries";
 import { mailConfigured } from "@/server/mail";
@@ -28,7 +28,7 @@ export default async function OverviewPage() {
     auditTrail({ limit: 8 }),
   ]);
 
-  const closed = configs.filter((game) => !game.enabled).map((game) => GAMES_BY_KEY[game.key]?.name ?? game.key);
+  const closed = configs.filter((game) => !game.enabled).map((game) => gameName(game.key));
 
   const problems: Problem[] = [];
   if (!live) {
@@ -116,7 +116,7 @@ export default async function OverviewPage() {
                     <tr key={game.key} className="border-b border-line/60 text-right last:border-0">
                       <td className={cn(td, "whitespace-nowrap text-left font-bold")}>
                         <Link href={`/manage/bets?game=${game.key}`} className="text-ink hover:underline">
-                          {GAMES_BY_KEY[game.key]?.name ?? game.key}
+                          {gameName(game.key)}
                         </Link>
                       </td>
                       <td className={cn(td, "tnum text-ink-soft")}>{game.bets.toLocaleString()}</td>

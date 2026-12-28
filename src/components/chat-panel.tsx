@@ -6,7 +6,7 @@ import { ChatBox } from "@/components/chat/chat-box";
 import { RoomList } from "@/components/chat/room-list";
 import { useChannel, useRealtime, type Message } from "@/components/realtime-provider";
 import { Avatar, Chips, Multiplier } from "@/components/ui";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { gameName } from "@/lib/games";
 import { cn } from "@/lib/utils";
 
 type FeedEntry = {
@@ -135,7 +135,7 @@ export function ChatPanel({ signedIn, onClose }: { signedIn: boolean; onClose?: 
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-bold text-ink-soft">{entry.username}</p>
                   <p className="truncate text-[10px] text-ink-faint">
-                    {GAMES_BY_KEY[entry.game]?.name ?? entry.game}
+                    {gameName(entry.game)}
                   </p>
                 </div>
                 <div className="text-right">

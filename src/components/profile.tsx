@@ -12,7 +12,7 @@ import { useSession } from "@/components/session";
 import { Avatar, Badge, Button, Chips, Loading, Multiplier, Panel, Stat } from "@/components/ui";
 import { GOOGLE_ERRORS } from "@/lib/actions";
 import { api } from "@/lib/api";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { GAMES_BY_KEY, gameName } from "@/lib/games";
 import { useApi } from "@/lib/use-api";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -217,7 +217,7 @@ function Bets({ bets }: { bets: ProfileData["recent"] }) {
         <Icon name={GAMES_BY_KEY[bet.game]?.icon ?? "dice"} size={18} className="text-coral-deep" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-bold text-ink">{GAMES_BY_KEY[bet.game]?.name ?? bet.game}</p>
+        <p className="truncate text-sm font-bold text-ink">{gameName(bet.game)}</p>
         <p className="text-xs text-ink-faint">
           <Chips credits={bet.stake} compact /> bet, {timeAgo(bet.createdAt)}
         </p>

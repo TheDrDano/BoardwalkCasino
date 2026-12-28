@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { db } from "@/db";
 import { browserBlocklist, chatMessages, gameConfigs, users } from "@/db/schema";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { gameName } from "@/lib/games";
 import { operatorAction, record, Refused, text } from "@/server/admin/action";
 import { closeAllBrowsers, closeBrowserSession } from "@/server/admin/close-browsers";
 import { blockEmail, unblockEmail } from "@/server/email-block";
@@ -12,7 +12,6 @@ import { operatorEmail, send } from "@/server/mail";
 import { clearSavedBrowser } from "@/server/saved-browsers";
 import { BROWSERS_PAUSED, setFlag } from "@/server/settings";
 
-const nameOf = (key: string) => GAMES_BY_KEY[key]?.name ?? key;
 
 /* ------------------------------------------------------------------ games */
 
@@ -29,7 +28,7 @@ export const setGameOpen = operatorAction("admin", async (actor, form) => {
   if (!game) throw new Refused("That game doesn't exist.");
 
   await record(actor, enabled ? "game.open" : "game.close", { type: "game", id: key });
-  return `${nameOf(key)} is ${enabled ? "open" : "closed"}.`;
+  return `${gameName(key)} is ${enabled ? "open" : "closed"}.`;
 });
 
 export const updateGame = operatorAction("admin", async (actor, form) => {

@@ -8,10 +8,12 @@ import { BOARDS } from "@/components/play/boards";
 import { Celebrate } from "@/components/play/celebrate";
 import { Fit, type Size } from "@/components/play/fit";
 import { Lever } from "@/components/play/lever";
+import { PhoneBar } from "@/components/play/phone-bar";
 import { useRealtime } from "@/components/realtime-provider";
 import { Badge, Button, Chips, Multiplier, Panel, StakeInput, Stat } from "@/components/ui";
 import { api, ApiFailure, messageOf } from "@/lib/api";
 import type { GameMeta } from "@/lib/games";
+import { motion } from "@/lib/motion";
 import { parseChips } from "@shared/chips.mjs";
 import { totalStaked, type RouletteBet } from "@shared/roulette.mjs";
 import { cn } from "@/lib/utils";
@@ -215,6 +217,7 @@ export function SoloGame({
   // not enough: React batches, and two clicks in the same tick both see the old
   // value.
   const inFlight = useRef(false);
+  const table = useRef<HTMLDivElement>(null);
 
   const layoutTotal = LAYOUT_TOTAL[game.key];
   /** What's in the box. */
@@ -400,6 +403,7 @@ export function SoloGame({
   const locked = !keepsGoing && (busy || revealing);
   const shown = keepsGoing ? landed : revealing ? null : result;
   const win = keepsGoing ? cheer : shown;
+  const cantBet = locked || Boolean(round) || !canAfford || !withinLimits || !config.enabled;
 
   const sizes = SIZES[game.key];
   const board = Board ? (
@@ -458,9 +462,7 @@ export function SoloGame({
               variant="bet"
               className="w-full py-3.5 text-base"
               onClick={placeBet}
-              disabled={
-                locked || Boolean(round) || !canAfford || !withinLimits || !config.enabled
-              }
+              disabled={cantBet}
             >
               {betLabel}
               {layoutTotal && stake > 0 ? <Chips credits={stake} /> : null}
@@ -487,12 +489,31 @@ export function SoloGame({
             </p>
           ) : null}
 
+          {/* One line that is always there: on a phone the board is below this, and it would
+              jump with every result. */}
+          {signedIn ? (
+            <div className="flex h-7 items-center gap-1.5 overflow-hidden lg:hidden">
+              {shown ? (
+                <Chips
+                  credits={shown.profit}
+                  showSign
+                  className={cn("mr-1 shrink-0 font-black", shown.profit > 0 ? "text-grass" : "text-ink-faint")}
+                />
+              ) : null}
+              {history.length > 0 ? (
+                history.map((multiplier, index) => <PastResult key={index} multiplier={multiplier} />)
+              ) : (
+                <span className="text-xs text-ink-faint">Your results show here.</span>
+              )}
+            </div>
+          ) : null}
+
           {shown ? (
             <div
               // Popping up again for every ball would make it flicker.
               key={keepsGoing ? game.key : shown.betId}
               className={cn(
-                "animate-pop rounded-xl border p-3 text-center",
+                "animate-pop rounded-xl border p-3 text-center max-lg:hidden",
                 shown.profit > 0
                   ? "border-grass/40 bg-grass/10"
                   : shown.profit === 0
@@ -512,21 +533,9 @@ export function SoloGame({
           ) : null}
 
           {history.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 max-lg:hidden">
               {history.map((multiplier, index) => (
-                <span
-                  key={index}
-                  className={cn(
-                    "tnum rounded-md px-2 py-1 text-xs font-bold",
-                    multiplier >= 2
-                      ? "bg-grass/15 text-grass"
-                      : multiplier > 0
-                        ? "bg-mist text-ink-soft"
-                        : "bg-berry/12 text-berry/80",
-                  )}
-                >
-                  {multiplier.toFixed(2)}×
-                </span>
+                <PastResult key={index} multiplier={multiplier} />
               ))}
             </div>
           ) : null}
@@ -545,7 +554,10 @@ export function SoloGame({
         </Panel>
 
         {/* ---------------------------------------------------------- board */}
-        <Panel className="relative flex min-h-[420px] flex-col p-4 sm:p-5 lg:min-h-[max(520px,calc(100dvh-8.5rem))]">
+        <Panel
+          ref={table}
+          className="relative flex min-h-[420px] scroll-mt-16 flex-col p-4 sm:p-5 lg:min-h-[max(520px,calc(100dvh-8.5rem))]"
+        >
           {sizes ? <Fit sizes={sizes}>{board}</Fit> : board}
           <Celebrate
             win={
@@ -556,6 +568,38 @@ export function SoloGame({
           />
         </Panel>
       </div>
+
+      {signedIn && layoutTotal && stake > 0 && !cantBet ? (
+        <PhoneBar>
+          <Button
+            variant="bet"
+            className="w-full py-3 text-base"
+            onClick={() => {
+              void placeBet();
+              table.current?.scrollIntoView({ behavior: motion() === "full" ? "smooth" : "auto" });
+            }}
+          >
+            {betLabel} <Chips credits={stake} />
+          </Button>
+        </PhoneBar>
+      ) : null}
     </div>
+  );
+}
+
+function PastResult({ multiplier }: { multiplier: number }) {
+  return (
+    <span
+      className={cn(
+        "tnum rounded-md px-2 py-1 text-xs font-bold",
+        multiplier >= 2
+          ? "bg-grass/15 text-grass"
+          : multiplier > 0
+            ? "bg-mist text-ink-soft"
+            : "bg-berry/12 text-berry/80",
+      )}
+    >
+      {multiplier.toFixed(2)}×
+    </span>
   );
 }

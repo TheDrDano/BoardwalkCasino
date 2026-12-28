@@ -79,59 +79,113 @@ const SECURE_CANARY =
   "new Image().src='/insecure-origin?o='+encodeURIComponent(location.origin);" +
   "}}catch(e){}";
 
+/** The casino's own colours, for day and for night. This can't see the choice made on the casino,
+ * which is another address, so it goes by what the device prefers. */
 const STYLE = `
+  :root{color-scheme:light;--ground:#fbf3e6;--paper:#fffdfa;--mist:#f6eee1;--line:#e6d9c6;--ink:#1f2744;
+    --soft:#565c74;--coral:#f55f4a;--coral-deep:#cf3f33;--coral-text:#c53a2f;--coral-wash:#fde7e2;--sea:#0b7f9e;
+    --sun-wash:#fdf0cf;--sun-text:#8a5a00;--sea-wash:#dff1f6;--berry-wash:#fbe3e6;--berry:#b3203c;
+    --sky-1:#8cc9ec;--sky-2:#fdeccb;--disc:#ffe27a;--water-1:#4aa3c7;--water-2:#2a7fa8;--steel:#5f7390;--hut:#f3eadb;
+    --window:#5a83a5;--boards:#b98f66;--veil:rgba(251,243,230,.82);--stars:0}
+  @media (prefers-color-scheme:dark){:root{color-scheme:dark;--ground:#12132a;--paper:#1f2142;--mist:#2a2c52;
+    --line:#3b3e68;--ink:#f7f3ea;--soft:#c5c8dc;--coral-text:#ff9a86;--coral-wash:#4b2028;--sea:#7fd0e6;
+    --sun-wash:#463611;--sun-text:#ffd27a;--sea-wash:#173c4d;--berry-wash:#4a1c2b;--berry:#ff9aa9;
+    --sky-1:#0f0f2e;--sky-2:#6b2f63;--disc:#f4eccd;--water-1:#1d2a57;--water-2:#10142f;--steel:#141430;--hut:#141430;
+    --window:#f3b64a;--boards:#5d4632;--veil:rgba(18,19,42,.72);--stars:1}}
   *{box-sizing:border-box}
-  body{margin:0;font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-       background:#faf7f2;color:#2f2a24}
-  .wrap{max-width:52rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
-  header{border-bottom:3px solid #f0e6d8;padding-bottom:1.25rem;margin-bottom:2rem}
+  body{margin:0;font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+       background:var(--ground);color:var(--ink);-webkit-font-smoothing:antialiased}
+  .wrap{max-width:70rem;margin:0 auto;padding:1rem 1rem 3rem}
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.25rem .25rem 1rem}
   .mark{display:inline-flex;align-items:center;gap:.6rem;font-weight:900;letter-spacing:-.02em;
-        font-size:1.35rem;color:#2f2a24;text-decoration:none}
-  .mark svg{flex:none;width:30px;height:30px;border-radius:7px}
-  h1{font-size:2.1rem;line-height:1.15;letter-spacing:-.02em;margin:.9rem 0 .5rem;font-weight:900}
-  h2{font-size:1.05rem;margin:2.25rem 0 .75rem;font-weight:900;text-transform:uppercase;
-     letter-spacing:.06em;color:#8b8175}
-  p{margin:0 0 1rem;color:#4a423a}
-  .lede{font-size:1.12rem;color:#3a332c}
-  strong{color:#2f2a24}
-  .rule{display:flex;gap:1rem;padding:1.1rem 0;border-bottom:2px solid #f0e6d8}
-  .rule:last-child{border-bottom:0}
-  .n{flex:none;width:2.2rem;height:2.2rem;border-radius:.7rem;display:grid;place-items:center;
-     font-weight:900;font-size:.95rem;background:#fdeee9;color:#e2674a;border:2px solid #f6d3c8}
-  .rule h3{margin:.15rem 0 .3rem;font-size:1rem;font-weight:800}
-  .rule p{margin:0;font-size:.93rem;color:#5a5147}
-  .hard .n{background:#fbe9e9;color:#c0392b;border-color:#f0c4c0}
-  .cards{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));margin:1.25rem 0}
-  .card{border:2px solid #f0e6d8;border-radius:.9rem;padding:1rem;background:#fffdfa}
-  .card h3{margin:0 0 .35rem;font-size:.95rem;font-weight:800}
-  .card p{margin:0;font-size:.88rem;color:#5a5147}
-  .price{display:inline-flex;align-items:baseline;gap:.4rem;background:#fff8e8;border:2px solid #f5e0b0;
-         border-radius:.7rem;padding:.55rem .9rem;font-weight:900}
-  .price span{font-weight:600;font-size:.85rem;color:#8b8175}
-  footer{margin-top:3rem;padding-top:1.25rem;border-top:3px solid #f0e6d8;font-size:.82rem;color:#8b8175}
-  a{color:#2f7d8c}
-  .note{background:#fffdfa;border:2px solid #f0e6d8;border-left:5px solid #e2674a;
-        border-radius:.6rem;padding:.9rem 1rem;font-size:.9rem;margin:1.25rem 0}
+        font-size:1.2rem;color:var(--ink);text-decoration:none;white-space:nowrap}
+  .mark svg{flex:none;width:32px;height:32px;border-radius:8px}
+  .bar nav{display:flex;gap:.35rem}
+  .bar nav a{padding:.45rem .8rem;border-radius:.75rem;font-size:.9rem;font-weight:700;color:var(--soft);text-decoration:none;white-space:nowrap}
+  .bar nav a:hover{background:var(--mist);color:var(--ink)}
+
+  .hero{position:relative;overflow:hidden;border:2px solid var(--line);border-radius:1.5rem;
+        padding:2.25rem 2rem 6.5rem;box-shadow:0 14px 34px -22px rgba(0,0,0,.55)}
+  .hero .pier{position:absolute;inset:0;width:100%;height:100%}
+  .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--veil),var(--veil) 35%,transparent 75%)}
+  .hero>div{position:relative;z-index:1;max-width:38rem}
+  h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.05;letter-spacing:-.03em;margin:0;font-weight:900}
+  .hero p{margin:.8rem 0 0;font-weight:500;color:var(--ink);font-size:1.05rem}
+  .go{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin-top:1.3rem}
+  .btn{display:inline-block;background:var(--coral);color:#fff;text-decoration:none;font-weight:800;
+       padding:.75rem 1.4rem;border-radius:.8rem;border-bottom:4px solid var(--coral-deep)}
+  .btn:hover{background:var(--coral-deep)}
+  .btn.plain{background:var(--paper);color:var(--ink);border:2px solid var(--line);font-weight:700;padding:.7rem 1.3rem}
+  .btn.plain:hover{border-color:var(--soft)}
+
+  h2{font-size:1.35rem;line-height:1.2;letter-spacing:-.02em;margin:2.25rem 0 .9rem;font-weight:900}
+  p{margin:0 0 1rem;color:var(--soft)}
+  strong{color:var(--ink)}
+  a{color:var(--sea)}
+  .cards{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));margin-top:1.25rem}
+  .card{border:2px solid var(--line);border-radius:1.1rem;padding:1.25rem;background:var(--paper)}
+  .card h3{margin:0 0 .35rem;font-size:1.05rem;font-weight:900;line-height:1.3}
+  .card p{margin:0;font-size:.93rem}
+  .n{width:2.3rem;height:2.3rem;border-radius:.75rem;display:grid;place-items:center;margin-bottom:.8rem;
+     font-weight:900;background:var(--coral-wash);color:var(--coral-text)}
+  .hard{border-color:var(--berry)}
+  .hard .n{background:var(--berry-wash);color:var(--berry)}
+  footer{margin-top:2.5rem;padding-top:1.1rem;border-top:2px solid var(--line);font-size:.85rem;color:var(--soft)}
 
   /* ---- status screens ---- */
-  .status{min-height:100vh;display:grid;place-items:center;padding:1.5rem}
-  .panel{max-width:32rem;width:100%;text-align:center;background:#fffdfa;
-         border:2px solid #f0e6d8;border-radius:1.2rem;padding:2.25rem 1.75rem;
-         box-shadow:0 12px 40px -24px rgba(47,42,36,.4)}
-  .glyph{width:4.5rem;height:4.5rem;margin:0 auto 1.1rem;border-radius:1.1rem;
-         display:grid;place-items:center;border:3px solid}
+  .status{min-height:100vh;display:grid;place-items:center;padding:1.25rem}
+  .panel{max-width:34rem;width:100%;text-align:center;background:var(--paper);overflow:hidden;
+         border:2px solid var(--line);border-radius:1.5rem;box-shadow:0 18px 44px -26px rgba(0,0,0,.6)}
+  .panel .pier{display:block;width:100%;height:8.5rem;border-bottom:2px solid var(--line)}
+  .inside{padding:0 1.75rem 2rem}
+  .glyph{width:4.5rem;height:4.5rem;margin:-2.25rem auto 1rem;border-radius:1.2rem;position:relative;
+         display:grid;place-items:center;border:4px solid var(--paper)}
   .glyph svg{width:2.1rem;height:2.1rem}
-  .panel h1{font-size:1.55rem;margin:0 0 .55rem}
-  .panel p{font-size:.97rem;color:#5a5147;margin:0 0 .9rem}
-  .panel p:last-of-type{margin-bottom:0}
-  .btn{display:inline-block;margin-top:1.4rem;background:#e2674a;color:#fff;text-decoration:none;
-       font-weight:800;padding:.7rem 1.4rem;border-radius:.7rem;border:2px solid #cf5a3f}
-  .btn:hover{background:#cf5a3f}
-  .meta{margin-top:1.2rem;font-size:.8rem;color:#a09587}
-  .amber .glyph{border-color:#f5c26b;background:#fff8e8;color:#b8801f}
-  .rose  .glyph{border-color:#f0c4c0;background:#fbe9e9;color:#c0392b}
-  .sea   .glyph{border-color:#bcd9df;background:#eef7f9;color:#2f7d8c}
+  .panel h1{font-size:1.7rem;margin:0 0 .6rem}
+  .panel p{font-size:.98rem;margin:0 0 .8rem}
+  .panel .btn{margin-top:.6rem}
+  .panel .meta{margin:1.1rem 0 0;font-size:.84rem}
+  .amber .glyph{background:var(--sun-wash);color:var(--sun-text)}
+  .rose  .glyph{background:var(--berry-wash);color:var(--berry)}
+  .sea   .glyph{background:var(--sea-wash);color:var(--sea)}
+  @media (max-width:40rem){.hero{padding:1.6rem 1.25rem 7.5rem}
+    .hero::after{background:linear-gradient(var(--veil) 55%,transparent 85%)}
+    .bar{padding-inline:0;gap:.25rem}.mark{font-size:1rem;gap:.45rem}.mark svg{width:28px;height:28px}
+    .bar nav{gap:0}.bar nav a{padding:.4rem .5rem;font-size:.85rem}}
 `;
+
+/** The same pier as on the casino's own pages, standing still. Its colours come from the style. */
+const PIER = (() => {
+  const wheel = Array.from({ length: 12 }, (_, n) => {
+    const angle = (n / 12) * Math.PI * 2;
+    const x = (640 + Math.cos(angle) * 78).toFixed(1);
+    const y = (150 + Math.sin(angle) * 78).toFixed(1);
+    return `<path d="M640 150 ${x} ${y}"/><circle cx="${x}" cy="${y}" r="5" fill="${n % 2 ? "#ffc84a" : "#f55f4a"}" stroke="none"/>`;
+  }).join("");
+  const tent = (x, size, colour) => {
+    const top = 252 - size * 1.25;
+    const stripes = Array.from({ length: 6 }, (_, n) => {
+      const from = x - size + (n * size) / 3;
+      return `<path d="M${x} ${top} ${from.toFixed(1)} ${252 - size * 0.62} ${(from + size / 3).toFixed(1)} ${252 - size * 0.62}Z" fill="${n % 2 ? "#fff6e6" : colour}"/>`;
+    }).join("");
+    return `<rect x="${x - size * 0.72}" y="${252 - size * 0.62}" width="${size * 1.44}" height="${size * 0.62}" fill="var(--hut)"/>
+<rect x="${x - size * 0.28}" y="${252 - size * 0.42}" width="${size * 0.56}" height="${size * 0.42}" fill="var(--window)"/>${stripes}`;
+  };
+  const stars = Array.from({ length: 46 }, (_, n) =>
+    `<circle cx="${(n * n * 137 + n * 61) % 1000}" cy="${(n * n * 29 + n * 47) % 170}" r="${1 + (n % 3) * 0.4}"/>`,
+  ).join("");
+  const posts = Array.from({ length: 17 }, (_, n) => `<path d="M${n * 62 + 4} 262V320"/>`).join("");
+  return `<svg class="pier" viewBox="0 0 1000 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky-1)"/><stop offset="1" stop-color="var(--sky-2)"/></linearGradient>
+<linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--water-1)"/><stop offset="1" stop-color="var(--water-2)"/></linearGradient></defs>
+<rect width="1000" height="320" fill="url(#sky)"/>
+<g fill="#fff" style="opacity:var(--stars)">${stars}</g>
+<circle cx="850" cy="72" r="58" fill="var(--disc)" opacity=".22"/><circle cx="850" cy="72" r="28" fill="var(--disc)"/>
+<g stroke="var(--steel)" stroke-width="3" fill="none"><circle cx="640" cy="150" r="78"/>${wheel}<path d="M640 150 602 252M640 150 678 252" stroke-width="6"/></g>
+${tent(455, 40, "#f55f4a")}${tent(530, 30, "#2a93b5")}${tent(765, 32, "#2a93b5")}${tent(850, 46, "#f55f4a")}
+<rect y="260" width="1000" height="60" fill="url(#water)"/><g stroke="var(--steel)" stroke-width="5" opacity=".55">${posts}</g>
+<rect y="251" width="1000" height="11" fill="var(--boards)"/></svg>`;
+})();
 
 function shell(title, body, { bare = false, reload = 0 } = {}) {
   return `<!doctype html>
@@ -150,10 +204,10 @@ ${reload ? `<meta http-equiv="refresh" content="${reload}">` : ""}
     bare
       ? body
       : `<div class="wrap">
-<header><a class="mark" href="/">${MARK_SVG} Boardwalk Browser</a></header>
+<header class="bar"><a class="mark" href="/">${MARK_SVG} Boardwalk Browser</a>
+<nav><a href="/rules">House rules</a><a href="${CASINO}/browser">Casino</a></nav></header>
 ${body}
-<footer>A <a href="${MAKER.url}">${MAKER.name}</a> project &middot; play-money arcade &middot;
-<a href="/rules">House rules</a></footer>
+<footer>A <a href="${MAKER.url}">${MAKER.name}</a> project. Play money only.</footer>
 </div>`
   }</body></html>`;
 }
@@ -203,12 +257,14 @@ const GLYPHS = {
  */
 function statusPage({ title, glyph, tone, heading, lines, action, meta, reload }) {
   const body = `<div class="status"><div class="panel ${tone}">
+  ${PIER}
+  <div class="inside">
   <div class="glyph">${GLYPHS[glyph]}</div>
   <h1>${heading}</h1>
   ${lines.map((line) => `<p>${line}</p>`).join("\n  ")}
   ${action ? `<a class="btn" href="${action.href}">${action.label}</a>` : ""}
   ${meta ? `<p class="meta">${meta}</p>` : ""}
-</div></div>`;
+</div></div></div>`;
 
   return shell(title, body, { bare: true, reload });
 }
@@ -221,14 +277,12 @@ export function endedPage() {
     tone: "amber",
     heading: "This session has ended",
     lines: [
-      "The link you used is no longer live. Sessions end when they time out, when you close " +
-        "them, or when you open a newer one — <strong>taking a new link always retires the " +
-        "old</strong>, so an older tab will land here.",
-      "Nothing is lost. Your browser keeps its history and logins, and a new session picks up " +
-        "exactly where this one left off.",
+      "It timed out, you closed it, or you got a newer link. <strong>A new link always " +
+        "replaces the old one.</strong>",
+      "Unless you turned that off, your browser was saved and comes back as you left it.",
     ],
     action: { href: `${CASINO}/browser`, label: "Get a new link" },
-    meta: "Links are shown once, so if you have lost yours, opening a new one is the fix.",
+    meta: "Lost your link? Get a new one there. If the browser is still open, it costs nothing.",
   });
 }
 
@@ -240,14 +294,12 @@ export function brokePage() {
     tone: "amber",
     heading: "You ran out of tokens",
     lines: [
-      `The browser is rented at <strong>${TOKENS_PER_MINUTE} tokens a minute</strong> and your ` +
-        "balance reached the end of what it could cover, so the session closed itself.",
-      "<strong>Nothing is owed.</strong> The meter stops the moment it cannot be paid — it never " +
-        "runs you negative and there is no bill waiting.",
-      "Top up on the boardwalk and open a new session whenever you like.",
+      `The browser costs <strong>${TOKENS_PER_MINUTE} tokens a minute</strong>, and your balance ` +
+        "couldn't pay for the next one, so it closed itself.",
+      "<strong>You don't owe anything.</strong>",
     ],
     action: { href: `${CASINO}/rewards`, label: "Get more tokens" },
-    meta: "The meter runs whenever a session is open, so closing it when you finish is the cheapest habit.",
+    meta: "It costs tokens for as long as it's open, so close it when you're done.",
   });
 }
 
@@ -335,9 +387,10 @@ export function notFoundPage() {
 
 /** A search the watchdog refused. */
 export function blockedSearchPage(term, reason) {
-  const safe = String(term)
-    .slice(0, 120)
-    .replace(/[<>&"']/g, (character) => `&#${character.charCodeAt(0)};`);
+  const safe = (text) =>
+    String(text)
+      .slice(0, 120)
+      .replace(/[<>&"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
   return statusPage({
     title: "Search blocked — Boardwalk Browser",
@@ -345,11 +398,9 @@ export function blockedSearchPage(term, reason) {
     tone: "rose",
     heading: "That search is blocked",
     lines: [
-      `You searched for <strong>${safe}</strong>.`,
-      `It was refused: <strong>${reason}</strong>.`,
-      "Every search made in this browser is recorded and can be read by the operators, including " +
-        "this one. That is not a punishment for the search — it is how the browser works, and it " +
-        "is written on the rules page.",
+      `You searched for <strong>${safe(term)}</strong>.`,
+      `It was refused: <strong>${safe(reason)}</strong>.`,
+      "Every search here is logged with your name, and the staff can read it. This one too.",
     ],
     action: { href: "http://b-casino.otmstudio.xyz/rules", label: "Read the house rules" },
   });
@@ -380,85 +431,67 @@ export function blockedSearchPage(term, reason) {
 export function rulesPage() {
   const rules = [
     {
-      title: "Every search is recorded",
-      body:
-        "Whatever you type into the search box is written down against your account, and the " +
-        "operators can read it. This is not a side effect of something else — it is what this " +
-        "browser is.",
+      title: "Every search is logged",
+      body: "What you type into the search box is stored with your name, and the staff can read it.",
     },
     {
-      title: "Some searches are refused",
-      body:
-        "A short list of categories is blocked outright, and a blocked search is recorded like " +
-        "any other. You will see a page telling you it was blocked and why.",
+      title: "Some searches are blocked",
+      body: "A few kinds aren't allowed. You'll see a page that says so and why, and those are logged too.",
     },
     {
-      title: "Sites are logged by name, not by content",
-      body:
-        "The address of every site you open is recorded — the hostname, like example.com, and " +
-        "nothing more. What you do on that site is not.",
+      title: "Every site you visit is logged",
+      body: "By its name, like example.com. Not which page you were on, or what you did there.",
     },
     {
-      title: "Page contents are never read",
+      title: "Nobody reads the pages",
       body:
-        "Encrypted traffic passes through without being opened. What you type into a site stays " +
-        "between you and that site. Nobody here can read your messages, your passwords or your " +
-        "email.",
+        "What you type into a site goes to that site without being opened here. That includes your " +
+        "messages and your passwords.",
     },
     {
       title: `It costs ${TOKENS_PER_MINUTE} tokens a minute`,
       body:
-        "The same tokens you gamble with. The meter runs while the session is open, whether or " +
-        "not you are looking at it, so close it when you are done. Run out and the session simply " +
-        "ends — nothing is owed.",
+        "Also while you're not looking at it, so close it when you're done. When your tokens run " +
+        "out it closes, and you never owe anything.",
     },
     {
       title: "Your link is a password",
-      body:
-        "Anyone holding the address can drive your browser. Do not share it, do not post it. " +
-        "Open a new one from the boardwalk and the old link stops working immediately.",
+      body: "Anyone who has it can use your browser. Don't share it. A new link replaces the old one.",
     },
     {
-      title: "This browser remembers",
+      title: "Your browser is saved",
       body:
-        "Your logins, history, bookmarks and tabs are saved when it closes and are back the next " +
-        "time, for 30 days. They are encrypted, but they are on the casino's server, so do not " +
-        "sign into your bank. On the casino's Browser page you can turn this off or clear it.",
+        "Logins, history, bookmarks and tabs come back at your next visit, for 30 days. They're " +
+        "encrypted, but they are on the casino's server, so don't use it for your bank. You can turn " +
+        "this off or clear it on the casino's Browser page.",
     },
     {
-      title: "It cannot reach anything local",
-      body:
-        "The machine's own network is unreachable from here, and downloads, camera, microphone " +
-        "and printing are switched off. Those are not restrictions on you; they are what makes " +
-        "handing out a browser on somebody else's machine reasonable at all.",
+      title: "Some things are off",
+      body: "Downloads, camera, microphone and printing, and everything on the casino's own network.",
     },
     {
       hard: true,
-      title: "Illegal material ends the account",
+      title: "Illegal material ends your account",
       body:
-        "Looking for material involving children, or for ways to hurt people, is refused, " +
-        "recorded, and the end of your account here. There is no warning step.",
+        "Looking for material involving children, or for ways to hurt people, is blocked and logged, " +
+        "and your account is closed without a warning.",
     },
   ];
 
   const list = rules
     .map(
-      (rule, index) => `<div class="rule${rule.hard ? " hard" : ""}">
-  <div class="n">${index + 1}</div>
-  <div><h3>${rule.title}</h3><p>${rule.body}</p></div>
+      (rule, index) => `<div class="card${rule.hard ? " hard" : ""}">
+  <div class="n">${index + 1}</div><h3>${rule.title}</h3><p>${rule.body}</p>
 </div>`,
     )
     .join("\n");
 
   return shell(
     "House rules — Boardwalk Browser",
-    `<h1>House rules</h1>
-<p class="lede">This browser runs on the boardwalk's machine, not yours. That is the whole
-appeal and it is also why there are rules. They are short, and they are all true.</p>
-<div class="note"><strong>The short version:</strong> your searches are written down and
-some are blocked; the sites you visit are logged by name; what you type into those sites is
-not read by anyone here; and it costs ${TOKENS_PER_MINUTE} tokens a minute while it is open.</div>
-${list}`,
+    `<section class="hero">${PIER}<div><h1>House rules</h1>
+<p>This browser runs on the casino's machine, not yours. Here's what is logged, what isn't, and what
+it costs.</p></div></section>
+<div class="cards">${list}</div>`,
   );
 }
 
@@ -472,44 +505,32 @@ ${list}`,
 export function marketingPage() {
   return shell(
     "Boardwalk Browser",
-    `<h1>A browser that isn't on your computer.</h1>
-<p class="lede">Boardwalk Browser is a real Chromium running on the arcade's own machine.
-You drive it from any device, through this page. Nothing is installed, nothing is
-downloaded, and when the session ends it was never on your hardware at all.</p>
+    `<section class="hero">${PIER}<div><h1>A browser that isn't on your computer.</h1>
+<p>A real Chromium on the casino's machine. Use it from any device, and find it back as you left it.
+${TOKENS_PER_MINUTE} tokens a minute, and those are free.</p>
+<div class="go"><a class="btn" href="${CASINO}/browser">Open my browser</a>
+<a class="btn plain" href="/rules">House rules</a></div></div></section>
 
-<p class="price">${TOKENS_PER_MINUTE} tokens <span>per minute</span></p>
-
-<h2>What it is</h2>
 <div class="cards">
   <div class="card"><h3>Yours alone</h3>
-    <p>Each player gets their own browser at their own private address, with its own history
-    and logins, and it comes back the way you left it.</p></div>
+    <p>Your own browser at your own private link. Your logins, history and tabs are saved, encrypted,
+    for 30 days, and you can turn that off or clear it.</p></div>
   <div class="card"><h3>Paid by the minute</h3>
-    <p>Rented in the same tokens you gamble with. The meter runs while it is open and stops
-    when you close it. Run out and it simply ends.</p></div>
+    <p>With the same free tokens as the games. When they run out it closes, and you never owe
+    anything.</p></div>
   <div class="card"><h3>Sealed off</h3>
-    <p>It cannot reach the machine's own network or anything else in the building. Downloads,
-    camera, microphone and printing are switched off.</p></div>
+    <p>It can't reach the casino's own network. Downloads, camera, microphone and printing are
+    off.</p></div>
 </div>
 
-<h2>What is watched, plainly</h2>
-<p>This is a supervised browser and it does not pretend otherwise.
-<strong>Every search you make is recorded</strong> against your account and can be read by the
-operators, and a small number of categories are blocked outright.
-<strong>The address of every site you open is logged</strong> — the hostname, nothing more.</p>
-<p>What is <em>not</em> collected matters just as much:
-<strong>the contents of pages are never read.</strong> Encrypted traffic passes through
-untouched, so what you type into a site stays between you and that site. Doing otherwise would
-mean installing a certificate that let us read everything you type, including passwords, and
-that is not what a watchdog needs.</p>
-
-<div class="note">Your browser is saved for your next visit, encrypted, for 30 days. You can turn
-that off or clear it at any time. It is still somebody else's computer: convenient for looking
-things up, wrong for your bank.</div>
-
-<h2>Getting one</h2>
-<p>Open the boardwalk, go to <strong>Browser</strong>, and take a link. It is shown once and
-works like a password — anyone holding it can drive your browser, so keep it to yourself.</p>
-<p><a href="/rules">Read the house rules</a> before you start.</p>`,
+<h2>What is logged</h2>
+<div class="cards">
+  <div class="card"><h3>Your searches, and the sites you visit</h3>
+    <p>With your name, and the staff can read them. A few kinds of searches are blocked. Of a site it's
+    only the name, like example.com.</p></div>
+  <div class="card"><h3>Not what's on the pages</h3>
+    <p>What you type into a site goes to that site without being opened here. It's still somebody
+    else's computer, though, so don't use it for your bank.</p></div>
+</div>`,
   );
 }

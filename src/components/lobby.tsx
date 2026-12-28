@@ -10,7 +10,7 @@ import { Block, HeroCard, Page, PageHero } from "@/components/page";
 import { useRealtime } from "@/components/realtime-provider";
 import { useSession } from "@/components/session";
 import { Avatar, Chips, EmptyState, Multiplier, Panel } from "@/components/ui";
-import { GAMES, GAMES_BY_KEY, type GameCategory } from "@/lib/games";
+import { GAMES, gameName, type GameCategory } from "@/lib/games";
 import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
 
@@ -111,7 +111,7 @@ export function Lobby() {
           <Panel className="p-0">
             {data?.biggest.length ? (
               data.biggest.map((bet) => (
-                <Row key={bet.id} player={bet} detail={GAMES_BY_KEY[bet.game]?.name ?? bet.game}>
+                <Row key={bet.id} player={bet} detail={gameName(bet.game)}>
                   <Multiplier value={bet.multiplier} className="block text-base" />
                   <Chips credits={bet.profit} showSign compact className="text-xs text-grass-deep" />
                 </Row>

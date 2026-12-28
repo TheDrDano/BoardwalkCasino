@@ -237,7 +237,7 @@ export function CrashGame({
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* ------------------------------------------------------ bet panel */}
-        <Panel className="h-fit space-y-4 lg:sticky lg:top-[4.5rem]">
+        <Panel className="h-fit space-y-4 max-lg:order-2 lg:sticky lg:top-[4.5rem]">
           <StakeInput
             value={stakeText}
             onChange={setStakeText}
@@ -246,6 +246,44 @@ export function CrashGame({
             max={maxBet}
             disabled={Boolean(myBet) || phase !== "betting"}
           />
+
+          {!signedIn ? (
+            <Link href="/register" className="block">
+              <Button className="w-full py-3.5">Sign up to play</Button>
+            </Link>
+          ) : myBet && !myBet.cashedAt && phase === "running" ? (
+            <Button variant="cash" className="w-full py-4 text-lg" onClick={cashOut}>
+              Cash out {multiplier.toFixed(2)}×
+              <span className="block text-xs font-bold opacity-80">
+                <Chips credits={Math.floor(myBet.stake * multiplier)} />
+              </span>
+            </Button>
+          ) : myBet?.cashedAt ? (
+            <div className="rounded-xl border border-grass/40 bg-grass/10 p-3 text-center">
+              <p className="text-sm font-black text-grass">
+                Cashed at {myBet.cashedAt.toFixed(2)}×
+              </p>
+              <Chips credits={myBet.payout} className="text-grass" />
+            </div>
+          ) : myBet ? (
+            <div className="rounded-xl border border-line bg-mist p-3 text-center text-sm font-bold text-ink-soft">
+              In for <Chips credits={myBet.stake} />
+              {myBet.autoCashout ? ` · auto ${myBet.autoCashout.toFixed(2)}×` : ""}
+            </div>
+          ) : (
+            <Button
+              variant="bet"
+              className="w-full py-3.5 text-base"
+              onClick={placeBet}
+              disabled={!canBet}
+            >
+              {phase === "betting"
+                ? `Bet · ${(endsIn / 1000).toFixed(1)}s`
+                : status !== "open"
+                  ? "Connecting…"
+                  : "Waiting for next round"}
+            </Button>
+          )}
 
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-xs font-bold text-ink-soft">
@@ -333,44 +371,6 @@ export function CrashGame({
             </p>
           </div>
 
-          {!signedIn ? (
-            <Link href="/register" className="block">
-              <Button className="w-full py-3.5">Sign up to play</Button>
-            </Link>
-          ) : myBet && !myBet.cashedAt && phase === "running" ? (
-            <Button variant="cash" className="w-full py-4 text-lg" onClick={cashOut}>
-              Cash out {multiplier.toFixed(2)}×
-              <span className="block text-xs font-bold opacity-80">
-                <Chips credits={Math.floor(myBet.stake * multiplier)} />
-              </span>
-            </Button>
-          ) : myBet?.cashedAt ? (
-            <div className="rounded-xl border border-grass/40 bg-grass/10 p-3 text-center">
-              <p className="text-sm font-black text-grass">
-                Cashed at {myBet.cashedAt.toFixed(2)}×
-              </p>
-              <Chips credits={myBet.payout} className="text-grass" />
-            </div>
-          ) : myBet ? (
-            <div className="rounded-xl border border-line bg-mist p-3 text-center text-sm font-bold text-ink-soft">
-              In for <Chips credits={myBet.stake} />
-              {myBet.autoCashout ? ` · auto ${myBet.autoCashout.toFixed(2)}×` : ""}
-            </div>
-          ) : (
-            <Button
-              variant="bet"
-              className="w-full py-3.5 text-base"
-              onClick={placeBet}
-              disabled={!canBet}
-            >
-              {phase === "betting"
-                ? `Bet · ${(endsIn / 1000).toFixed(1)}s`
-                : status !== "open"
-                  ? "Connecting…"
-                  : "Waiting for next round"}
-            </Button>
-          )}
-
           {error ? (
             <p role="alert" className="rounded-lg border border-berry/40 bg-berry/10 px-3 py-2 text-xs font-bold text-berry">
               {error}
@@ -380,9 +380,11 @@ export function CrashGame({
         </Panel>
 
         {/* ---------------------------------------------------------- board */}
-        <div className="space-y-4">
-          <Panel className="relative overflow-hidden p-0">
-            <div className="relative h-[300px] sm:h-[max(420px,calc(100dvh-25rem))]">
+        {/* On a phone the picture comes first, so the rocket and the cash out
+            button are on the screen together. */}
+        <div className="max-lg:contents lg:space-y-4">
+          <Panel className="relative overflow-hidden p-0 max-lg:order-1">
+            <div className="relative h-[240px] sm:h-[max(420px,calc(100dvh-25rem))]">
               <CrashSky phase={phase} multiplier={multiplier} marks={marks} />
 
               <div className="pointer-events-none absolute left-5 top-4 text-white [text-shadow:0_3px_12px_rgba(0,0,0,.6)] sm:left-8 sm:top-7">
@@ -420,7 +422,7 @@ export function CrashGame({
             </div>
 
             {history.length > 0 ? (
-              <div className="flex flex-wrap gap-1 border-t border-line/60 p-3">
+              <div className="flex flex-wrap gap-1 border-t border-line/60 p-3 max-lg:flex-nowrap max-lg:overflow-hidden">
                 {history.slice(0, 22).map((round) => (
                   <span
                     key={round.roundId}
@@ -441,7 +443,7 @@ export function CrashGame({
           </Panel>
 
           {/* --------------------------------------------------- player list */}
-          <Panel className="p-0">
+          <Panel className="p-0 max-lg:order-3">
             <div className="flex items-center justify-between border-b border-line/60 px-4 py-2.5">
               <h2 className="text-xs font-black text-ink-soft">
                 This round · {players.length}
@@ -491,7 +493,9 @@ export function CrashGame({
             </div>
           </Panel>
 
-          <TableChat room={"crash"} signedIn={signedIn} label="Crash chat" />
+          <div className="max-lg:order-4">
+            <TableChat room={"crash"} signedIn={signedIn} label="Crash chat" />
+          </div>
         </div>
       </div>
     </div>

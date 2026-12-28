@@ -7,6 +7,7 @@ import { Icon } from "@/components/icons";
 import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
 import { TableChat } from "@/components/live/table-chat";
 import { Fit, type Size } from "@/components/play/fit";
+import { PhoneBar } from "@/components/play/phone-bar";
 import { RouletteFelt, type Spot } from "@/components/play/roulette-felt";
 import { RouletteWheel, type Spin } from "@/components/play/roulette-wheel";
 import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
@@ -148,6 +149,12 @@ export function LiveRouletteGame({
   const canBet = signedIn && unlocked && phase === "betting" && !sending;
   const pendingTotal = totalStaked(pending);
   const confirmedTotal = totalStaked(confirmed);
+  const cantConfirm = !canBet || pending.length === 0 || pendingTotal > balance;
+  const confirm = () => {
+    setSending(true);
+    send({ t: "roulette:bet", bets: pending });
+  };
+  const undo = () => setPending(liftChip(pending, pending[pending.length - 1], unit));
   const pocket = phase === "result" ? (spin?.pocket ?? null) : null;
   /** In the order they came to the table, so no two people next to each other look the same. */
   const colorOf = (player: Player) =>
@@ -197,11 +204,8 @@ export function LiveRouletteGame({
           <Button
             variant="bet"
             className="w-full py-3.5"
-            disabled={!canBet || pending.length === 0 || pendingTotal > balance}
-            onClick={() => {
-              setSending(true);
-              send({ t: "roulette:bet", bets: pending });
-            }}
+            disabled={cantConfirm}
+            onClick={confirm}
           >
             {pending.length === 0 && confirmedTotal > 0 ? "You're in" : "Confirm bets"}
             {pendingTotal > 0 ? <Chips credits={pendingTotal} /> : null}
@@ -212,7 +216,7 @@ export function LiveRouletteGame({
               variant="ghost"
               className="px-2 py-2 text-xs"
               disabled={!canBet || pending.length === 0}
-              onClick={() => setPending(liftChip(pending, pending[pending.length - 1], unit))}
+              onClick={undo}
             >
               Undo
             </Button>
@@ -243,33 +247,36 @@ export function LiveRouletteGame({
             </p>
           ) : null}
 
-          {outcome ? (
-            <div
-              className={cn(
-                "animate-pop rounded-xl border p-3 text-center text-sm font-black",
-                outcome.totalReturn > outcome.totalStake
-                  ? "border-grass/40 bg-grass/10 text-grass"
-                  : "border-line bg-mist text-ink-soft",
-              )}
-            >
-              {outcome.totalReturn > 0 ? (
-                <>
-                  Paid <Chips credits={outcome.totalReturn} /> on a bet of{" "}
-                  <Chips credits={outcome.totalStake} />
-                </>
-              ) : (
-                "No win this time"
-              )}
-            </div>
-          ) : confirmedTotal > 0 ? (
-            <p className="text-center text-sm font-bold text-ink">
-              Riding on this spin: <Chips credits={confirmedTotal} />
-            </p>
-          ) : null}
-
-          <p className="text-center text-xs text-ink-faint">
-            Confirmed chips are paid straight away and stay down until the ball lands.
-          </p>
+          {/* Always as tall, so the wheel below it on a phone stays where it is. */}
+          <div className="grid min-h-12 items-center">
+            {outcome ? (
+              <div
+                className={cn(
+                  "animate-pop rounded-xl border p-3 text-center text-sm font-black",
+                  outcome.totalReturn > outcome.totalStake
+                    ? "border-grass/40 bg-grass/10 text-grass"
+                    : "border-line bg-mist text-ink-soft",
+                )}
+              >
+                {outcome.totalReturn > 0 ? (
+                  <>
+                    Paid <Chips credits={outcome.totalReturn} /> on a bet of{" "}
+                    <Chips credits={outcome.totalStake} />
+                  </>
+                ) : (
+                  "No win this time"
+                )}
+              </div>
+            ) : confirmedTotal > 0 ? (
+              <p className="text-center text-sm font-bold text-ink">
+                Riding on this spin: <Chips credits={confirmedTotal} />
+              </p>
+            ) : (
+              <p className="text-center text-xs text-ink-faint">
+                Confirmed chips are paid straight away and stay down until the ball lands.
+              </p>
+            )}
+          </div>
         </Panel>
 
         <div className="min-w-0 space-y-4">
@@ -356,6 +363,18 @@ export function LiveRouletteGame({
           <TableChat room="roulette" signedIn={signedIn} label="Table chat" />
         </div>
       </div>
+
+      {canBet && pending.length > 0 ? (
+        <PhoneBar>
+          <Button variant="ghost" className="px-4 py-2 text-xs" onClick={undo}>
+            Undo
+          </Button>
+          <Button variant="bet" className="flex-1 py-3" disabled={cantConfirm} onClick={confirm}>
+            Confirm <Chips credits={pendingTotal} />
+            <span className="tnum opacity-80">{Math.ceil(seconds)}s</span>
+          </Button>
+        </PhoneBar>
+      ) : null}
     </div>
   );
 }

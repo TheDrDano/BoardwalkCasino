@@ -3,7 +3,7 @@
 import { Place, Row } from "@/components/lobby";
 import { CardTitle, Page, PageHero } from "@/components/page";
 import { Avatar, Chips, EmptyState, Loading, Multiplier, Panel } from "@/components/ui";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { gameName } from "@/lib/games";
 import { useApi } from "@/lib/use-api";
 import { cn, timeAgo } from "@/lib/utils";
 import { formatChips } from "@shared/chips.mjs";
@@ -53,7 +53,7 @@ function Boards({ data }: { data: Boards }) {
                 key={bet.id}
                 player={bet}
                 place={index + 1}
-                detail={`${GAMES_BY_KEY[bet.game]?.name ?? bet.game}, ${timeAgo(bet.createdAt)}`}
+                detail={`${gameName(bet.game)}, ${timeAgo(bet.createdAt)}`}
               >
                 <Multiplier value={bet.multiplier} className="block text-sm" />
                 <Chips credits={bet.profit} showSign compact className="text-xs text-grass-deep" />

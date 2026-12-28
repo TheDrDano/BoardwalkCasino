@@ -257,6 +257,11 @@ export const GAMES_BY_KEY: Record<string, GameMeta> = Object.fromEntries(
   GAMES.map((game) => [game.key, game]),
 );
 
+/** Games that are gone, for the bets people made on them. */
+const RETIRED: Record<string, string> = { scratch: "Scratch Cards" };
+
+export const gameName = (key: string): string => GAMES_BY_KEY[key]?.name ?? RETIRED[key] ?? key;
+
 export const SOLO_GAMES = GAMES.filter((game) => game.kind === "solo");
 export const LIVE_GAMES = GAMES.filter((game) => game.kind === "live");
 

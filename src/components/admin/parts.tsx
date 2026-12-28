@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Avatar, Chips, Multiplier, Panel } from "@/components/ui";
-import { GAMES_BY_KEY } from "@/lib/games";
+import { gameName } from "@/lib/games";
 import { cn, timeAgo } from "@/lib/utils";
 import { describe } from "@/server/admin/describe";
 import type { AuditEntry, findBets } from "@/server/admin/queries";
@@ -124,7 +124,7 @@ export function BetTable({
                 </td>
               ) : null}
               <td className={cn(td, "whitespace-nowrap text-left text-ink-soft")}>
-                {GAMES_BY_KEY[bet.game]?.name ?? bet.game}
+                {gameName(bet.game)}
               </td>
               <td className={td}>
                 <Chips credits={bet.stake} className="text-ink-soft" />
