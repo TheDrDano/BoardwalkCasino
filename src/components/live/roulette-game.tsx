@@ -24,6 +24,18 @@ import { settleSpin, totalStaked, type RouletteBet } from "@shared/roulette.mjs"
  */
 
 const BETTING_SECONDS = 20;
+/** For other people's chips. Yours are yellow, and red would disappear on a red number. */
+const CHIP_COLORS = [
+  "oklch(0.58 0.15 240)",
+  "oklch(0.56 0.2 310)",
+  "oklch(0.62 0.15 150)",
+  "oklch(0.64 0.17 50)",
+  "oklch(0.6 0.2 350)",
+  "oklch(0.6 0.1 195)",
+  "oklch(0.5 0.17 280)",
+  "oklch(0.55 0.09 100)",
+];
+
 const SIZES: Size[] = [{ width: 760, height: 640, wide: true }];
 
 type Player = {
@@ -33,6 +45,8 @@ type Player = {
   avatarKey: string | null;
   total: number;
   betCount: number;
+  /** Not there while the home server still runs an older version. */
+  bets?: RouletteBet[];
 };
 type Past = { roundId: string; pocket: number; color: "green" | "red" | "black" };
 
@@ -135,6 +149,10 @@ export function LiveRouletteGame({
   const pendingTotal = totalStaked(pending);
   const confirmedTotal = totalStaked(confirmed);
   const pocket = phase === "result" ? (spin?.pocket ?? null) : null;
+  /** In the order they came to the table, so no two people next to each other look the same. */
+  const colorOf = (player: Player) =>
+    player.userId === me?.id ? "var(--color-sunshine)" : CHIP_COLORS[players.indexOf(player) % CHIP_COLORS.length];
+  const others = players.filter((player) => player.userId !== me?.id).map((player) => ({ ...player, color: colorOf(player), bets: player.bets ?? [] }));
   const outcome = pocket !== null && confirmedTotal > 0 ? settleSpin(confirmed, pocket) : null;
 
   return (
@@ -289,6 +307,7 @@ export function LiveRouletteGame({
                 <RouletteFelt
                   bets={confirmed}
                   pending={pending}
+                  others={others}
                   winner={pocket}
                   disabled={!canBet}
                   onAdd={(spot: Spot) => setPending(addChip(pending, spot, unit))}
@@ -314,6 +333,11 @@ export function LiveRouletteGame({
                       player.userId === me?.id && "bg-sea/5",
                     )}
                   >
+                    <span
+                      className="h-3.5 w-3.5 shrink-0 rounded-full"
+                      style={{ background: colorOf(player) }}
+                      title="The colour of their chips"
+                    />
                     <Avatar name={player.username} hue={player.avatarHue} avatarKey={player.avatarKey} size={24} />
                     <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink-soft">
                       {player.username}
@@ -322,6 +346,7 @@ export function LiveRouletteGame({
                       {player.betCount} {player.betCount === 1 ? "spot" : "spots"}
                     </span>
                     <Chips credits={player.total} compact className="text-xs text-ink" />
+                    {pocket !== null && player.bets ? <Won bets={player.bets} pocket={pocket} /> : null}
                   </div>
                 ))
               )}
@@ -332,5 +357,19 @@ export function LiveRouletteGame({
         </div>
       </div>
     </div>
+  );
+}
+
+/** What they won with this spin, once the ball lies still. */
+function Won({ bets, pocket }: { bets: RouletteBet[]; pocket: number }) {
+  const { totalReturn } = settleSpin(bets, pocket);
+  return (
+    <span className="w-20 text-right">
+      {totalReturn > 0 ? (
+        <Chips credits={totalReturn} showSign compact className="text-xs text-grass-deep" />
+      ) : (
+        <span className="text-xs text-ink-faint">nothing</span>
+      )}
+    </span>
   );
 }

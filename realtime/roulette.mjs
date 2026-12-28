@@ -47,6 +47,8 @@ function playerList() {
     avatarKey: entry.avatarKey,
     total: entry.total,
     betCount: entry.bets.length,
+    // Everybody sees everybody's chips, as at a real table.
+    bets: entry.bets,
   }));
 }
 

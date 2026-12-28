@@ -47,6 +47,48 @@ function describe(spot: Spot): string {
   }
 }
 
+/** Someone else at the table, with the chips they have on it. */
+export type Neighbour = { userId: string; username: string; color: string; bets: RouletteBet[] };
+type Stake = { userId: string; username: string; color: string; amount: number };
+
+/** In the corners of a number, so you can still read it. The first ones to come get the best ones. */
+const CORNERS = ["-left-0.5 -top-0.5", "-right-0.5 -top-0.5", "-bottom-0.5 -left-0.5"];
+/** On a line there's no room but round your own chip. */
+const ROUND = ["-translate-x-[95%] -translate-y-[85%]", "-translate-x-[5%] -translate-y-[85%]", "-translate-x-[95%] -translate-y-[15%]"];
+
+function Neighbours({ stakes, on }: { stakes: Stake[]; on: "number" | "line" | "box" }) {
+  const shown = stakes.length > 3 ? stakes.slice(0, 2) : stakes;
+  const chips = shown.map(({ userId, username, color, amount }) => ({
+    key: userId,
+    username,
+    color,
+    text: formatChips(amount, { compact: amount >= 1_000 }),
+  }));
+  if (shown.length < stakes.length) {
+    chips.push({ key: "more", username: "", color: "var(--color-navy)", text: `+${stakes.length - shown.length}` });
+  }
+  const drawn = chips.map(({ key, username, color, text }, place) => (
+    <span
+      key={key}
+      data-player={username || undefined}
+      className={cn(
+        "tnum pointer-events-none flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-dashed border-white/85 px-px text-[8px] font-black leading-none text-white shadow-md",
+        on !== "box" && "absolute z-10",
+        on === "number" && CORNERS[place],
+        on === "line" && `left-1/2 top-1/2 ${ROUND[place]}`,
+      )}
+      style={{ background: color }}
+    >
+      {text}
+    </span>
+  ));
+  return on === "box" ? (
+    <span className="pointer-events-none absolute inset-x-0.5 bottom-0.5 flex justify-end -space-x-1.5 max-sm:-space-x-2.5">{drawn}</span>
+  ) : (
+    drawn
+  );
+}
+
 /** A chip lying on the layout. Solid once it counts, see-through until you confirm it. */
 function Chip({ amount, pending }: { amount: number; pending?: boolean }) {
   return (
@@ -76,6 +118,7 @@ const useNarrow = () =>
 export function RouletteFelt({
   bets,
   pending = [],
+  others = [],
   winner,
   disabled,
   onAdd,
@@ -85,6 +128,8 @@ export function RouletteFelt({
   bets: RouletteBet[];
   /** Chips placed but not confirmed yet. Only the live table has these. */
   pending?: RouletteBet[];
+  /** Everybody else's chips. Only the live table has these. */
+  others?: Neighbour[];
   /** The winning number, once the ball has landed. */
   winner: number | null;
   disabled: boolean;
@@ -97,11 +142,22 @@ export function RouletteFelt({
   const amountOn = (list: RouletteBet[], spot: Spot) =>
     list.reduce((sum, bet) => (betKey(bet) === betKey(spot) ? sum + bet.amount : sum), 0);
 
+  const byOthers = new Map<string, Stake[]>();
+  for (const { userId, username, color, bets: theirs } of others) {
+    for (const bet of theirs) {
+      const key = betKey(bet);
+      byOthers.set(key, [...(byOthers.get(key) ?? []), { userId, username, color, amount: bet.amount }]);
+    }
+  }
+  const whoIsOn = (spot: Spot) =>
+    (byOthers.get(betKey(spot)) ?? []).map((stake) => `${stake.username} ${formatChips(stake.amount)}`).join(", ");
+  const label = (spot: Spot) => [describe(spot), whoIsOn(spot)].filter(Boolean).join(". ");
+
   const spotProps = (spot: Spot) => ({
     type: "button" as const,
     disabled,
-    "aria-label": describe(spot),
-    title: describe(spot),
+    "aria-label": label(spot),
+    title: label(spot),
     onClick: () => onAdd(spot),
     onContextMenu: (event: React.MouseEvent) => {
       event.preventDefault();
@@ -111,11 +167,16 @@ export function RouletteFelt({
     onPointerLeave: () => setHover(null),
   });
 
-  const chips = (spot: Spot) => {
+  const chips = (spot: Spot, on: "number" | "line" | "box") => {
     const down = amountOn(bets, spot);
     const waiting = amountOn(pending, spot);
-    if (down + waiting === 0) return null;
-    return <Chip amount={down + waiting} pending={down === 0} />;
+    const theirs = byOthers.get(betKey(spot));
+    return (
+      <>
+        {theirs ? <Neighbours stakes={theirs} on={on} /> : null}
+        {down + waiting > 0 ? <Chip amount={down + waiting} pending={down === 0} /> : null}
+      </>
+    );
   };
 
   const won = (spot: Spot) =>
@@ -135,7 +196,7 @@ export function RouletteFelt({
       )}
     >
       {label}
-      {chips(spot)}
+      {chips(spot, "box")}
     </button>
   );
 
@@ -152,7 +213,7 @@ export function RouletteFelt({
         )}
       >
         {n}
-        {chips(spot)}
+        {chips(spot, "number")}
       </button>
     );
   };
@@ -171,7 +232,7 @@ export function RouletteFelt({
         won(spot) && "ring-2 ring-sunshine",
       )}
     >
-      {chips(spot)}
+      {chips(spot, "line")}
     </button>
   );
 
@@ -184,7 +245,7 @@ export function RouletteFelt({
     const between = { top: "20%", bottom: "20%", left: "-8px", width: "12px" };
     const corner = { left: "-9px", bottom: "-9px", width: "14px", height: "14px" };
     const onLine = (spot: Spot, style: React.CSSProperties) =>
-      amountOn(bets, spot) + amountOn(pending, spot) > 0 ? line(spot, style) : null;
+      amountOn(bets, spot) + amountOn(pending, spot) > 0 || byOthers.has(betKey(spot)) ? line(spot, style) : null;
     return (
       <div className="mx-auto w-full max-w-[400px] rounded-2xl border-4 border-sunshine-deep bg-table-green p-2 shadow-inner">
         <div className="mb-1 ml-[88px] h-10">{number(0, "bg-table-green-deep ring-1 ring-white/40")}</div>
@@ -299,7 +360,7 @@ export function RouletteFelt({
 
       {/* What the pointer is on. The line keeps its height so the page doesn't jump. */}
       <p className="mt-1.5 min-h-4 text-center text-[11px] font-bold text-ink-soft" aria-hidden>
-        {hover && !disabled ? describe(hover) : ""}
+        {hover ? label(hover) : ""}
       </p>
     </div>
   );

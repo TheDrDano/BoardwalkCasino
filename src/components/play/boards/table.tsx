@@ -50,7 +50,7 @@ export function RouletteBoard({ result, revealing, input, setInput, busy, stake 
               </Button>
             ))}
           </div>
-          <p className="text-center text-xs leading-relaxed text-ink-faint">
+          <p className="text-center text-xs leading-relaxed text-ink-soft max-sm:hidden">
             Click to add a chip and right-click to take one off. Click a line between numbers for a
             split, corner, street or six line.
           </p>
