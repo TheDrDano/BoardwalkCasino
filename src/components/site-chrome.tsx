@@ -86,7 +86,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-bold transition-colors xl:px-3",
+                    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-sm font-bold transition-colors xl:px-3",
                     active ? "bg-coral-wash text-coral-deep" : "text-ink-soft hover:bg-mist hover:text-ink",
                   )}
                   aria-current={active ? "page" : undefined}
@@ -101,7 +101,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           <div className="flex-1" />
 
           <span
-            className="hidden items-center gap-1.5 text-xs font-bold text-ink-faint sm:inline-flex"
+            className="hidden items-center gap-1.5 text-xs font-bold text-ink-faint sm:inline-flex lg:hidden xl:inline-flex"
             title={`${online} players connected`}
           >
             <span
@@ -138,12 +138,12 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           ) : (
             <div className="flex items-center gap-2">
               <Link href="/login">
-                <Button variant="ghost" className="px-3 py-2 text-xs">
+                <Button variant="ghost" className="whitespace-nowrap px-3 py-2 text-xs">
                   Sign in
                 </Button>
               </Link>
               <Link href="/register">
-                <Button className="px-3 py-2 text-xs">Get 5,000 tokens</Button>
+                <Button className="whitespace-nowrap px-3 py-2 text-xs">Get 5,000 tokens</Button>
               </Link>
             </div>
           )}
