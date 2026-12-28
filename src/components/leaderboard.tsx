@@ -1,9 +1,11 @@
 "use client";
 
-import { Avatar, Chips, Loading, Multiplier, Panel } from "@/components/ui";
+import { Place, Row } from "@/components/lobby";
+import { CardTitle, Page, PageHero } from "@/components/page";
+import { Avatar, Chips, EmptyState, Loading, Multiplier, Panel } from "@/components/ui";
 import { GAMES_BY_KEY } from "@/lib/games";
 import { useApi } from "@/lib/use-api";
-import { timeAgo } from "@/lib/utils";
+import { cn, timeAgo } from "@/lib/utils";
 import { formatChips } from "@shared/chips.mjs";
 
 type Player = { id: string; username: string; avatarHue: number; avatarKey: string | null };
@@ -16,98 +18,116 @@ type Boards = {
 
 export function Leaderboard() {
   const { data, error } = useApi<Boards>("/api/leaderboard");
-  if (!data) return <Loading error={error} />;
 
   return (
-    <div className="mx-auto max-w-6xl px-3 py-6 sm:px-5">
-      <h1 className="sign-text mb-1 text-3xl font-black text-coral">Leaderboard</h1>
-      <p className="mb-6 text-sm text-ink-soft">
-        Who has the most, who won the most today, and who plays the most.
-      </p>
+    <Page>
+      <PageHero title="Leaders" lead="Who has the most, who hit the biggest today, and who plays the most." />
+      {data ? <Boards data={data} /> : <Loading error={error} />}
+    </Page>
+  );
+}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+function Boards({ data }: { data: Boards }) {
+  return (
+    <>
+      <Podium players={data.richest.slice(0, 3)} />
+      <div className="grid gap-5 lg:grid-cols-3">
         <Panel className="p-0">
-          <h2 className="border-b border-line/60 px-4 py-3 text-sm font-black uppercase tracking-wider text-sunshine-deep">
-            Deepest pockets
-          </h2>
-          <div>
-            {data.richest.map((player, index) => (
-              <div
-                key={player.id}
-                className="flex items-center gap-2.5 border-b border-line/30 px-4 py-2.5 last:border-0"
-              >
-                <span className="tnum w-5 text-xs font-black text-ink-faint">{index + 1}</span>
-                <Avatar name={player.username} hue={player.avatarHue} avatarKey={player.avatarKey} size={26} />
-                <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink-soft">
-                  {player.username}
-                </span>
-                <Chips credits={player.balance} compact className="text-xs text-sunshine-deep" />
-              </div>
-            ))}
-          </div>
+          <CardTitle>Deepest pockets</CardTitle>
+          {data.richest.length > 3 ? (
+            data.richest.slice(3).map((player, index) => (
+              <Row key={player.id} player={player} place={index + 4}>
+                <Chips credits={player.balance} compact className="text-sm text-ink" />
+              </Row>
+            ))
+          ) : (
+            <EmptyState title="Fourth place is still free" />
+          )}
         </Panel>
 
         <Panel className="p-0">
-          <h2 className="border-b border-line/60 px-4 py-3 text-sm font-black uppercase tracking-wider text-grass">
-            Biggest wins · 24h
-          </h2>
-          <div>
-            {data.wins.length === 0 ? (
-              <p className="py-10 text-center text-xs text-ink-faint">Nothing yet today.</p>
-            ) : (
-              data.wins.map((bet) => (
-                <div
-                  key={bet.id}
-                  className="flex items-center gap-2.5 border-b border-line/30 px-4 py-2.5 last:border-0"
-                >
-                  <Avatar name={bet.username} hue={bet.avatarHue} avatarKey={bet.avatarKey} size={26} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-ink-soft">{bet.username}</p>
-                    <p className="truncate text-[10px] text-ink-faint">
-                      {GAMES_BY_KEY[bet.game]?.name ?? bet.game} · {timeAgo(bet.createdAt)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <Multiplier value={bet.multiplier} className="block text-xs" />
-                    <Chips credits={bet.profit} showSign compact className="text-[10px] text-grass" />
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+          <CardTitle>Biggest hits today</CardTitle>
+          {data.wins.length > 0 ? (
+            data.wins.map((bet, index) => (
+              <Row
+                key={bet.id}
+                player={bet}
+                place={index + 1}
+                detail={`${GAMES_BY_KEY[bet.game]?.name ?? bet.game}, ${timeAgo(bet.createdAt)}`}
+              >
+                <Multiplier value={bet.multiplier} className="block text-sm" />
+                <Chips credits={bet.profit} showSign compact className="text-xs text-grass-deep" />
+              </Row>
+            ))
+          ) : (
+            <EmptyState title="Nothing yet today" />
+          )}
         </Panel>
 
         <Panel className="p-0">
-          <h2 className="border-b border-line/60 px-4 py-3 text-sm font-black uppercase tracking-wider text-sea">
-            Most wagered · all time
-          </h2>
-          <div>
-            {data.busiest.map((player, index) => (
-              <div
+          <CardTitle>Most wagered, all time</CardTitle>
+          {data.busiest.map((player, index) => {
+            const net = player.totalWon - player.totalWagered;
+            return (
+              <Row
                 key={player.id}
-                className="flex items-center gap-2.5 border-b border-line/30 px-4 py-2.5 last:border-0"
+                player={player}
+                place={index + 1}
+                detail={
+                  player.totalWagered === 0 ? "No bets yet" : <>
+                    {net >= 0 ? "Up " : "Down "}
+                    <span className={net >= 0 ? "text-grass-deep" : "text-berry-deep"}>{formatChips(Math.abs(net))}</span>
+                  </>
+                }
               >
-                <span className="tnum w-5 text-xs font-black text-ink-faint">{index + 1}</span>
-                <Avatar name={player.username} hue={player.avatarHue} avatarKey={player.avatarKey} size={26} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-ink-soft">{player.username}</p>
-                  <p className="text-[10px] text-ink-faint">
-                    net{" "}
-                    <span
-                      className={
-                        player.totalWon - player.totalWagered >= 0 ? "text-grass" : "text-berry"
-                      }
-                    >
-                      {formatChips(player.totalWon - player.totalWagered)}
-                    </span>
-                  </p>
-                </div>
-                <Chips credits={player.totalWagered} compact className="text-xs text-sea" />
-              </div>
-            ))}
-          </div>
+                <Chips credits={player.totalWagered} compact className="text-sm text-ink" />
+              </Row>
+            );
+          })}
         </Panel>
       </div>
-    </div>
+    </>
+  );
+}
+
+/** The three richest, on a stand: second, first, third. */
+function Podium({ players }: { players: Ranked[] }) {
+  const steps = [
+    { place: 2, height: "h-20 sm:h-24", order: "order-1" },
+    { place: 1, height: "h-28 sm:h-36", order: "order-2" },
+    { place: 3, height: "h-14 sm:h-16", order: "order-3" },
+  ].filter(({ place }) => players[place - 1]);
+
+  return (
+    <Panel className="px-3 pb-0 pt-6 sm:px-8">
+      <h2 className="text-center text-xl font-black text-ink">The richest on the pier</h2>
+      <div className="mx-auto mt-6 grid max-w-3xl grid-cols-3 items-end gap-2 sm:gap-5">
+        {steps.map(({ place, height, order }) => {
+          const player = players[place - 1];
+          return (
+            <div key={player.id} className={cn("min-w-0 text-center", order)}>
+              <Avatar
+                name={player.username}
+                hue={player.avatarHue}
+                avatarKey={player.avatarKey}
+                size={place === 1 ? 84 : 64}
+                className={cn("ring-4", place === 1 ? "ring-sunshine" : "ring-line-strong")}
+              />
+              <p className="mt-2 truncate font-black text-ink">{player.username}</p>
+              <Chips credits={player.balance} compact className="text-sm text-ink-soft" />
+              <div
+                className={cn(
+                  "mt-3 flex justify-center rounded-t-2xl border-2 border-b-0 border-line pt-3",
+                  height,
+                  place === 1 ? "bg-sunshine-wash" : "bg-mist",
+                )}
+              >
+                <Place place={place} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
   );
 }

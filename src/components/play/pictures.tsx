@@ -5,22 +5,26 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { CoinFace, Gem, SeaMine, SlotSymbol } from "@/components/play/art";
 import { ChipStack } from "@/components/live/chip-stack";
 import { drawDice } from "@/components/play/boards/dice";
-import { drawBurst, drawNight, drawRocket, PIER } from "@/components/play/night";
+import { drawBurst, drawDay, drawNight, drawRocket, PIER } from "@/components/play/night";
 import { lyingDice } from "@/components/play/physics/dice";
 import { RouletteWheel } from "@/components/play/roulette-wheel";
 import { useStage, type Paint } from "@/components/play/stage";
 import { PlayingCard } from "@/components/ui";
 import { useMotion } from "@/lib/motion";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-/** The pier with now and then a firework, behind the first words of the lobby. */
-export function PierScene() {
+/** The pier behind the title of a page. At night there's a firework now and then. */
+export function PierScene({ fireworks = false }: { fireworks?: boolean }) {
+  const night = useTheme() === "night";
   const moving = useMotion();
   const bursts = useRef<Array<{ x: number; y: number; at: number; size: number }>>([]);
   const { canvas, repaint } = useStage((ctx, w, h) => {
     const now = performance.now();
     // Next to the words when there is room for it, and otherwise below them.
-    drawNight(ctx, w, h, now, 0, w > 900 ? 0.58 : 0.24);
+    const wheel = w > 900 ? 0.58 : 0.24;
+    if (!night) return drawDay(ctx, w, h, now, wheel);
+    drawNight(ctx, w, h, now, 0, wheel);
     for (const burst of bursts.current) {
       const rise = (now - burst.at) / 900;
       const x = burst.x * w;
@@ -40,7 +44,7 @@ export function PierScene() {
     let last = 0;
     let next = performance.now() + 900;
     const frame = (now: number) => {
-      if (now > next) {
+      if (fireworks && night && now > next) {
         next = now + 2_600 + Math.random() * 2_600;
         bursts.current.push({ x: 0.5 + Math.random() * 0.4, y: 0.18 + Math.random() * 0.24, at: now, size: 0.24 + Math.random() * 0.14 });
       }
@@ -64,7 +68,7 @@ export function PierScene() {
       cancelAnimationFrame(request);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moving]);
+  }, [moving, night, fireworks]);
 
   return <canvas ref={canvas} className="absolute inset-0 h-full w-full" aria-hidden />;
 }
@@ -149,7 +153,7 @@ const PICTURES: Record<string, ReactNode> = {
     </Cloth>
   ),
   plinko: (
-    <svg viewBox="0 0 240 112" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full bg-linear-to-b from-sea-deep to-ink">
+    <svg viewBox="0 0 240 112" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full bg-linear-to-b from-sea-deep to-navy">
       {Array.from({ length: 6 }, (_, row) =>
         Array.from({ length: row + 5 }, (_, peg) => (
           <circle key={`${row}:${peg}`} cx={120 + (peg - (row + 4) / 2) * 24} cy={10 + row * 14.5} r="2.6" fill="white" opacity="0.9" />
@@ -216,9 +220,9 @@ const PICTURES: Record<string, ReactNode> = {
   holdem: <Cloth><Fan cards={[12, 13 + 12]} /><ChipStack credits={12_105} showAmount={false} size={44} className="ml-6 translate-y-3" /></Cloth>,
 };
 
-export function GamePicture({ game }: { game: string }) {
+export function GamePicture({ game, className }: { game: string; className?: string }) {
   return (
-    <div className="relative h-28 overflow-hidden sm:h-32" aria-hidden>
+    <div className={cn("relative h-28 overflow-hidden sm:h-32", className)} aria-hidden>
       {PICTURES[game]}
     </div>
   );

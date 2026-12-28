@@ -16,7 +16,7 @@ import {
 import { relations, sql } from "drizzle-orm";
 
 /**
- * BIG Studio schema.
+ * Boardwalk schema.
  *
  * ============================================================================
  * EVERY MONEY COLUMN IS INTEGER CREDITS. 1 chip = 1 credit — whole tokens.
@@ -867,6 +867,11 @@ export const browserSessions = pgTable(
      */
     billedThrough: timestamp("billed_through", { withTimezone: true }),
 
+    /** When the container had emptied itself, loaded this player's browser and started it. */
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    /** When the container had let go of it: saved or not, nothing of this session is in it. */
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+
     /** Running total, so the panel can show a session's cost without a join. */
     tokensSpent: bigint("tokens_spent", { mode: "number" }).notNull().default(0),
 
@@ -875,8 +880,22 @@ export const browserSessions = pgTable(
   (table) => [
     index("browser_sessions_user_idx").on(table.userId, table.createdAt.desc()),
     index("browser_sessions_hash_idx").on(table.keyHash),
+    index("browser_sessions_member_idx").on(table.poolMember, table.createdAt.desc()),
   ],
 );
+
+/**
+ * A player's browser, kept for their next visit. No row means they never changed anything, and
+ * then it's kept. The file itself is in a volume: see src/server/saved-browsers.ts.
+ */
+export const savedBrowsers = pgTable("saved_browsers", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  keep: boolean("keep").notNull().default(true),
+  savedAt: timestamp("saved_at", { withTimezone: true }),
+  bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+});
 
 /**
  * Every search typed into any browser.
@@ -944,29 +963,12 @@ export const pendingSignups = pgTable(
 );
 
 /**
- * Browsers waiting to have their profile wiped.
- *
- * A row means "this browser still holds somebody's data". The agent inside the
- * container polls, takes the row and deletes it, then destroys the profile and
- * restarts Chromium — which is what makes a session start from a clean browser
- * and leave nothing behind when it ends.
- *
- * This exists instead of creating and destroying containers, which would need
- * the Docker socket. See drizzle/0010_browser_resets.sql.
+ * Not used anymore. A browser now asks whose it is instead of waiting to be told to wipe itself.
+ * Still here because removing it from this file would make the next migration drop the table.
  */
 export const browserResets = pgTable("browser_resets", {
   member: text("member").primaryKey(),
-
-  /**
-   * wipe = destroy the profile and bring the desktop UP (a session starting).
-   * close = destroy the profile and leave it DOWN (a session ending).
-   *
-   * The second one is why an abandoned browser stops costing the HOST as well
-   * as the player: it used to end the session and then restart Chromium, which
-   * freed nothing.
-   */
   action: text("action").notNull().default("wipe"),
-
   requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
   reason: text("reason"),
 });

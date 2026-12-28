@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { PanelNav } from "@/components/admin/nav";
 import { Logo } from "@/components/icons";
+import { ThemeButton } from "@/components/theme-button";
 import { currentUser, hasRole } from "@/server/auth";
 import { operatorSignOut } from "@/server/operator-session";
 import { MAKER } from "@shared/maker.mjs";
@@ -33,20 +34,19 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
 
   return (
-    <div className="min-h-dvh">
-      <header className="sticky top-0 z-40 border-b-2 border-line bg-sand/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 py-2 md:flex-nowrap">
-          <span className="flex items-center gap-2 text-sm font-black text-ink">
-            <Logo size={22} className="text-coral" />
+    <div className="mx-auto min-h-dvh max-w-[1700px] lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
+      <header className="sticky top-0 z-40 flex flex-col gap-3 border-line bg-sand/92 px-4 pt-3 backdrop-blur-xl max-lg:border-b-2 lg:h-dvh lg:border-r-2 lg:py-5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 whitespace-nowrap font-black text-ink">
+            <Logo size={26} className="text-coral" />
             Boardwalk Ops
           </span>
-
-          <div className="order-last flex w-full min-w-0 md:order-none md:w-auto md:flex-1">
-            <PanelNav admin={hasRole(user, "admin")} />
-          </div>
-
-          <span className="ml-auto whitespace-nowrap text-xs text-ink-soft">
-            <strong className="text-ink">{user.displayName}</strong>, {user.role}
+          <ThemeButton />
+        </div>
+        <PanelNav admin={hasRole(user, "admin")} />
+        <div className="mt-auto flex items-center justify-between gap-3 max-lg:absolute max-lg:right-16 max-lg:top-3 lg:rounded-xl lg:border-2 lg:border-line lg:bg-paper lg:p-3">
+          <span className="min-w-0 truncate text-sm text-ink-soft max-sm:hidden">
+            <strong className="text-ink lg:block">{user.displayName}</strong> {user.role}
           </span>
           <form action={operatorSignOut}>
             <button
@@ -59,8 +59,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
-      {credit}
+      <div className="min-w-0">
+        <main className="px-4 py-6 lg:px-8">{children}</main>
+        {credit}
+      </div>
     </div>
   );
 }

@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 
+import { Page, PageHero } from "@/components/page";
 import { RewardsPanel } from "@/components/rewards-panel";
 
 export const metadata: Metadata = {
   title: "Rewards",
-  description: "The Daily Cache, plus the daily and weekly prize draws.",
+  description: "The daily crate, and the daily and weekly prize draws.",
 };
 
 export default function RewardsPage() {
   return (
-    <div className="mx-auto max-w-4xl px-3 py-6 sm:px-5">
-      <h1 className="sign-text mb-1 text-3xl font-black text-coral">Rewards</h1>
-      <p className="mb-6 text-sm text-ink-soft">Free tokens, every day.</p>
+    <Page>
+      <PageHero title="Rewards" lead="Free tokens, every day: a crate to open, a top-up when you run low, and two prize draws." />
       <RewardsPanel />
-    </div>
+    </Page>
   );
 }

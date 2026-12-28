@@ -60,6 +60,8 @@ export function describe(entry: AuditEntry): string {
       return "switched the browsers on";
     case "browser.session.revoke":
       return `closed the browser of ${who}`;
+    case "browser.clear":
+      return `deleted the saved browser of ${who}`;
     case "browser.block.add":
       return `blocked “${entry.targetId}” in the browsers${why}`;
     case "browser.block.remove":

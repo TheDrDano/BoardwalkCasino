@@ -68,6 +68,9 @@ export function newSlot(randomBytes) {
 /** How long a session lives before it has to be re-issued. */
 export const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
 
+/** How long a saved browser is kept for a player who doesn't come back. */
+export const SAVED_DAYS = 30;
+
 /* -------------------------------------------------------------------------- */
 /* The watchdog                                                                */
 /* -------------------------------------------------------------------------- */
@@ -213,7 +216,7 @@ export const SEARCH_PARAMS = {
  * ============================================================================
  *
  * This lived in two places and they disagreed. The Chromium policy called the
- * search provider "BIG Studio Search (Google)", the proxy sent searches to
+ * search provider "Boardwalk Search (Google)", the proxy sent searches to
  * Google, and the router — which answers the same /search path on the public
  * hostname — sent them to DuckDuckGo. A player got a different engine depending
  * on which door their query came through, and nothing anywhere said so.

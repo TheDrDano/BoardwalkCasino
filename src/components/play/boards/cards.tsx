@@ -318,7 +318,7 @@ export function VideoPokerBoard({ result, revealing, round, busy, act }: BoardPr
               className={cn(
                 "flex justify-between px-3 py-[3px] text-xs even:bg-white/6",
                 winning === row.key
-                  ? "animate-pulse-glow bg-sunshine! font-black text-ink"
+                  ? "animate-pulse-glow bg-sunshine! font-black text-navy"
                   : "font-bold text-sunshine",
               )}
             >

@@ -39,6 +39,6 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/* /tmp/build-certs; \
     certutil --version >/dev/null 2>&1 || command -v certutil
 
-# Called from the init hook at startup and from the reset agent after a wipe.
+# Called from the init hook at startup and from the agent after it emptied the browser.
 COPY browser/trust-ca.sh /usr/local/bin/boardwalk-trust-ca
 RUN chmod +x /usr/local/bin/boardwalk-trust-ca

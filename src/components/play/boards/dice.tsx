@@ -162,12 +162,12 @@ export function DiceBoard({ result, revealing, input, setInput, busy }: BoardPro
         </button>
 
         <div className="rounded-xl border border-line bg-sand/40 px-3 py-2 text-center">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Win chance</p>
+          <p className="text-xs font-bold text-ink-soft">Win chance</p>
           <p className="tnum text-lg font-black text-ink">{chance.toFixed(2)}%</p>
         </div>
 
         <div className="rounded-xl border border-line bg-sand/40 px-3 py-2 text-center">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Payout</p>
+          <p className="text-xs font-bold text-ink-soft">Payout</p>
           <p className="tnum text-lg font-black text-sunshine-deep">{payout.toFixed(2)}×</p>
         </div>
       </div>

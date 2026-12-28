@@ -34,7 +34,7 @@ export function RouletteBoard({ result, revealing, input, setInput, busy, stake 
 
         <div className="w-full flex-1 space-y-3 max-sm:order-last">
           <div className="rounded-2xl border border-line bg-sand/50 px-4 py-3 text-center">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">On the table</p>
+            <p className="text-xs font-bold text-ink-soft">On the table</p>
             <Chips credits={totalStaked(bets)} className="text-2xl font-black text-ink" />
           </div>
           <div className="grid grid-cols-3 gap-2">

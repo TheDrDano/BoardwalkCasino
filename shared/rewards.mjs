@@ -54,7 +54,7 @@ export const CACHE_STREAK_GRACE_MS = 44 * 60 * 60 * 1000;
 export const CACHE_TIERS = [
   { key: "shells", label: "Handful of shells", weight: 420, tokens: 2_000 },
   { key: "bucket", label: "Bucket of tokens", weight: 300, tokens: 5_000 },
-  { key: "crate", label: "BIG Studio crate", weight: 180, tokens: 10_000 },
+  { key: "crate", label: "Boardwalk crate", weight: 180, tokens: 10_000 },
   { key: "chest", label: "Pier chest", weight: 78, tokens: 18_000 },
   { key: "jackpot", label: "Sunken treasure", weight: 22, tokens: 40_000 },
 ];

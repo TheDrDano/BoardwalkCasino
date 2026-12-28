@@ -421,8 +421,8 @@ export function SoloGame({
   return (
     <div className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
-          <Icon name="arrowLeft" size={15} /> Lobby
+        <Link href="/games" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
+          <Icon name="arrowLeft" size={15} /> Games
         </Link>
         <Icon name={game.icon} size={26} className="text-coral" />
         <h1 className="text-xl font-black text-ink">{game.name}</h1>
@@ -533,7 +533,7 @@ export function SoloGame({
 
           {signedIn ? (
             <div className="mt-auto space-y-2 max-lg:hidden">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">This session</p>
+              <p className="text-xs font-bold text-ink-soft">This session</p>
               <div className="grid grid-cols-2 gap-2">
                 <Stat label="Bets" value={session.bets} />
                 <Stat label="Best" value={`${session.best.toFixed(2)}×`} />

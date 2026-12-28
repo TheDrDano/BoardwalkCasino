@@ -15,6 +15,11 @@ import { useSyncExternalStore } from "react";
  */
 export const MOTIONS = ["full", "calm", "off"] as const;
 export type Motion = (typeof MOTIONS)[number];
+export const MOTION_LABELS: Record<Motion, string> = {
+  full: "Everything",
+  calm: "Games only",
+  off: "Off",
+};
 
 const KEY = "motion";
 const listeners = new Set<() => void>();

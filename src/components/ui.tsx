@@ -34,7 +34,7 @@ const VARIANTS = {
   primary:
     "bg-coral text-white border-b-4 border-coral-deep hover:bg-coral-deep hover:border-coral-deep active:border-b-2 active:translate-y-[2px]",
   bet: "bg-grass text-white border-b-4 border-grass-deep hover:brightness-105 active:border-b-2 active:translate-y-[2px]",
-  cash: "bg-sunshine text-ink border-b-4 border-sunshine-deep hover:brightness-105 active:border-b-2 active:translate-y-[2px]",
+  cash: "bg-sunshine text-navy border-b-4 border-sunshine-deep hover:brightness-105 active:border-b-2 active:translate-y-[2px]",
   ghost:
     "bg-paper text-ink border-2 border-line hover:border-line-strong hover:bg-mist active:translate-y-[1px]",
   danger:
@@ -204,7 +204,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide",
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold",
         tones[tone],
         className,
       )}
@@ -256,11 +256,11 @@ export function StakeInput({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+      <div className="flex items-center justify-between text-xs font-bold text-ink-soft">
         <span>{label}</span>
         <button
           type="button"
-          className="tabular-nums transition-colors hover:text-sunshine"
+          className="tabular-nums transition-colors hover:text-ink"
           onClick={() => setCredits(balance)}
           disabled={disabled}
         >
@@ -312,7 +312,7 @@ export function StakeInput({
             type="button"
             onClick={() => setCredits(chips * CREDITS_PER_CHIP)}
             disabled={disabled}
-            className="tnum flex-1 rounded-lg border border-line/70 bg-sand/50 py-1.5 text-[11px] font-bold text-ink-faint transition-colors hover:border-sunshine/40 hover:text-sunshine disabled:opacity-40"
+            className="tnum flex-1 rounded-lg border border-line/70 bg-sand/50 py-1.5 text-[11px] font-bold text-ink-faint transition-colors hover:border-line-strong hover:text-ink disabled:opacity-40"
           >
             {chips >= 1_000 ? `${chips / 1_000}k` : chips}
           </button>
@@ -402,7 +402,7 @@ export function PlayingCard({
     );
   }
 
-  const side = "absolute inset-0 overflow-hidden rounded-[inherit] border border-black/25 bg-paper backface-hidden";
+  const side = "absolute inset-0 overflow-hidden rounded-[inherit] border border-black/25 bg-card backface-hidden";
   const turning = !hidden && (dealt || turned);
   return (
     <div
@@ -453,8 +453,8 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
 
 export function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-xl border border-line bg-sand/40 px-3 py-2.5">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">{label}</p>
+    <div className="rounded-xl border-2 border-line bg-paper px-3 py-2.5">
+      <p className="text-xs font-bold text-ink-soft">{label}</p>
       <p className="tnum mt-0.5 text-lg font-black text-ink">{value}</p>
     </div>
   );

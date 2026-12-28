@@ -12,7 +12,7 @@ import type { AuditEntry, findBets } from "@/server/admin/queries";
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <h1 className="text-2xl font-black text-ink">{title}</h1>
+      <h1 className="text-3xl font-black tracking-tight text-ink">{title}</h1>
       {children}
     </div>
   );
@@ -36,7 +36,7 @@ export function Section({
     <Panel className="overflow-hidden p-0">
       <div className="flex items-center justify-between gap-3 border-b-2 border-line px-4 py-3">
         <div>
-          <h2 className="text-sm font-black text-ink">{title}</h2>
+          <h2 className="font-black text-ink">{title}</h2>
           {note ? <p className="mt-0.5 text-xs text-ink-soft">{note}</p> : null}
         </div>
         {aside}
@@ -68,9 +68,9 @@ export function Tabs({
           href={href(key)}
           aria-current={key === current ? "true" : undefined}
           className={cn(
-            "rounded-lg border-2 px-3 py-1.5 text-sm font-bold transition-colors",
+            "rounded-xl border-2 px-3 py-1.5 text-sm font-bold transition-colors",
             key === current
-              ? "border-sea-deep bg-sea-wash text-sea-deep"
+              ? "border-coral bg-coral text-white"
               : "border-line bg-paper text-ink-soft hover:border-line-strong hover:text-ink",
           )}
         >

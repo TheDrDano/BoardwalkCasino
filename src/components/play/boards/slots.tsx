@@ -251,7 +251,7 @@ export function SlotsBoard({ result, revealing }: BoardProps) {
         <Paytable />
       </div>
       <details className="w-full max-w-[600px] group-data-wide/fit:hidden">
-        <summary className="cursor-pointer text-center text-[11px] font-black uppercase tracking-wider text-ink-faint">
+        <summary className="cursor-pointer text-center text-xs font-black text-ink-soft">
           Paytable
         </summary>
         <div className="mt-2">
@@ -267,7 +267,7 @@ function Paytable() {
   return (
     <div>
       <div className="overflow-hidden rounded-xl border-2 border-line">
-        <div className="grid grid-cols-[1fr_repeat(3,3.2rem)] items-center gap-1 border-b-2 border-line bg-mist px-2 py-1.5 text-[10px] font-black uppercase tracking-wide text-ink-faint">
+        <div className="grid grid-cols-[1fr_repeat(3,3.2rem)] items-center gap-1 border-b-2 border-line bg-mist px-2 py-1.5 text-xs font-black text-ink-soft">
           <span>Symbol</span>
           <span className="text-right">3</span>
           <span className="text-right">4</span>

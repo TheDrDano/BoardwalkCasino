@@ -144,7 +144,7 @@ export function Lever({
         />
       </div>
 
-      <span className="text-[10px] font-black uppercase tracking-wider text-ink-faint">
+      <span className="text-xs font-black text-ink-soft">
         {armed ? label : "…"}
       </span>
     </div>

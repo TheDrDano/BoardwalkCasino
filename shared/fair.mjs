@@ -5,7 +5,7 @@
  * WHY THIS EXISTS, AND WHY IT IS NOT `Math.random()`
  * ============================================================================
  *
- * BIG Studio pays out play chips, so nobody is losing money — but a casino
+ * Boardwalk pays out play chips, so nobody is losing money — but a casino
  * whose results cannot be checked teaches its players nothing, and the whole
  * appeal of the genre is the audit. This is the commit-reveal scheme the real
  * crypto casinos use, implemented properly:

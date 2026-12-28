@@ -27,7 +27,7 @@ COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 # Docker makes a volume's folder as root unless it's in the image already, and then the first
 # profile picture someone uploads can't be saved.
-RUN mkdir -p /var/boardwalk/avatars && chown -R node:node /var/boardwalk
+RUN mkdir -p /var/boardwalk/avatars /var/boardwalk/browsers && chown -R node:node /var/boardwalk
 USER node
 EXPOSE 3030
 # Not /api/health/ready: that one asks the database, and a hiccup there is no reason to restart.

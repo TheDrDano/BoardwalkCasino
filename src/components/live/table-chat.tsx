@@ -44,7 +44,7 @@ export function TableChat({
         className="flex items-center gap-2 border-b border-line/70 px-3 py-2 text-left lg:cursor-default"
       >
         <Icon name="chat" size={14} className="shrink-0 text-sea" />
-        <span className="flex-1 text-xs font-black uppercase tracking-wider text-ink-faint">
+        <span className="flex-1 text-xs font-black text-ink-soft">
           {label}
         </span>
         <Icon

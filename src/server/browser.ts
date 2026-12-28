@@ -3,10 +3,10 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { freemem } from "node:os";
 
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { browserResets, browserSessions } from "@/db/schema";
+import { browserSessions } from "@/db/schema";
 import { requireUser } from "@/server/auth";
 import { BROWSERS_PAUSED, getFlag } from "@/server/settings";
 import { debit, InsufficientFunds } from "@/server/wallet";
@@ -22,25 +22,12 @@ import {
 /**
  * Issuing browser sessions.
  *
- * ============================================================================
- * ANY FREE MEMBER, BECAUSE THE PROFILE IS DESTROYED ON EVERY HANDOVER.
- * ============================================================================
+ * Any free container will do. It empties itself between two players, and loads the browser of the
+ * one who rents it now: see app/api/browser/agent. So here a session only has to be given to a
+ * container, or ended.
  *
- * Members used to be bound to a user for life. That was not a preference — it
- * was the only way to stop Bob inheriting every site Alice had stayed signed
- * into, back when nothing could wipe a profile. It cost a great deal: capacity
- * was measured in PEOPLE rather than in concurrent sessions, so three browsers
- * meant three accounts ever, even if none of them were using one.
- *
- * The wipe agent removed that constraint. A profile is destroyed when a session
- * opens and again when it closes, so a member handed to somebody new has
- * nothing of the last person in it. Assignment is therefore first-free, and a
- * browser returns to the pool the moment its session ends — including when it
- * ends because nobody was there. See IDLE_CLOSE_MS.
- *
- * The URL is `/u/<slot>/<key>/`. Only a hash of the key is stored: the plain
- * key is returned exactly once, at the moment it is issued, and cannot be
- * recovered afterwards.
+ * The URL is `/u/<slot>/<key>/`. Only a hash of the key is stored: the plain key is returned
+ * exactly once, at the moment it is issued, and cannot be recovered afterwards.
  */
 
 /** What must be free before another browser starts: about what one uses, and some to spare. */
@@ -98,39 +85,46 @@ export type BrowserState = {
   balance?: number;
 };
 
-/**
- * Queues a profile wipe for a browser.
- *
- * ============================================================================
- * CALLED ON BOTH ENDS OF A SESSION, AND BOTH ARE NECESSARY.
- * ============================================================================
- *
- * On CLOSE, so nothing of yours is left in the browser for whoever uses it
- * next. On OPEN, because a session can end in ways that never reach our code —
- * the container is killed, the app restarts mid-session, the meter runs out
- * during a deploy — and in every one of those the wipe-on-close never happened.
- * Wiping on open as well means a session always STARTS clean regardless of how
- * the last one finished, which is the guarantee that actually matters.
- *
- * Upsert rather than insert: two requests in a row are one wipe, not an error.
- */
-async function requestWipe(
-  tx: Tx | typeof db,
-  member: string,
-  reason: string,
-  action: "wipe" | "close" = "wipe",
-) {
-  await tx
-    .insert(browserResets)
-    .values({ member, reason, action })
-    .onConflictDoUpdate({
-      target: browserResets.member,
-      set: { requestedAt: new Date(), reason, action },
-    });
-}
-
 const liveWhere = () =>
   and(isNull(browserSessions.revokedAt), gt(browserSessions.expiresAt, sql`now()`));
+
+/**
+ * How long a container may take to save and empty itself after a session. Until it says it's done
+ * nobody else gets it. If it never does, it's broken, and the router won't list it for long.
+ */
+const LETTING_GO_MS = 90_000;
+const lettingGo = () =>
+  and(
+    isNull(browserSessions.settledAt),
+    or(isNotNull(browserSessions.revokedAt), lte(browserSessions.expiresAt, sql`now()`)),
+    sql`least(coalesce(${browserSessions.revokedAt}, ${browserSessions.expiresAt}), ${browserSessions.expiresAt}) > now() - ${LETTING_GO_MS} * interval '1 millisecond'`,
+  );
+
+/** Asks again every half second, until it's so or time is up. */
+async function until(so: () => Promise<boolean>, ms: number) {
+  const end = Date.now() + ms;
+  while (!(await so())) {
+    if (Date.now() > end) return false;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return true;
+}
+
+/** Nothing of this player is still being saved. */
+const isSaved = (userId: string, running?: string[]) => async () => {
+  const [busy] = await db
+    .select({ id: browserSessions.id })
+    .from(browserSessions)
+    .where(
+      and(
+        eq(browserSessions.userId, userId),
+        lettingGo(),
+        running ? inArray(browserSessions.poolMember, running) : undefined,
+      ),
+    )
+    .limit(1);
+  return !busy;
+};
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -168,25 +162,39 @@ export async function openBrowser(): Promise<BrowserState> {
   }
 
   const key = newKey((size) => randomBytes(size));
+  const keyHash = createHash("sha256").update(key).digest("hex");
+
+  // They have one open and lost the link. The new link goes to the same browser, just as they left
+  // it, and the old one stops working.
+  const [open] = await db
+    .update(browserSessions)
+    .set({ keyHash, lastSeenAt: new Date(), lastActiveAt: new Date() })
+    .where(and(eq(browserSessions.userId, user.id), liveWhere(), inArray(browserSessions.poolMember, running)))
+    .returning({ slot: browserSessions.slot, expiresAt: browserSessions.expiresAt });
+  if (open) return { url: `/u/${open.slot}/${key}/`, expiresAt: open.expiresAt.toISOString() };
+
+  // Otherwise they'd get their browser from before the last visit.
+  if (!(await until(isSaved(user.id, running), 15_000))) {
+    return { error: "Your last browser is still being saved. Nothing was charged. Try again in a minute." };
+  }
+
   const upfront = MINIMUM_MINUTES * TOKENS_PER_MINUTE;
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
   try {
-    return await db.transaction(async (tx): Promise<BrowserState> => {
+    const made = await db.transaction(async (tx): Promise<BrowserState & { id?: string }> => {
       await lockBrowsers(tx);
 
-      // One browser per person. A new link ends the old one, so a leaked link stops working.
-      const ended = await tx
+      // One browser per person. If there's still one here, its container is gone.
+      await tx
         .update(browserSessions)
         .set({ revokedAt: new Date() })
-        .where(and(eq(browserSessions.userId, user.id), liveWhere()))
-        .returning({ member: browserSessions.poolMember });
-      for (const row of ended) await requestWipe(tx, row.member, "opened another", "close");
+        .where(and(eq(browserSessions.userId, user.id), liveWhere()));
 
       const taken = await tx
         .selectDistinct({ member: browserSessions.poolMember })
         .from(browserSessions)
-        .where(liveWhere());
+        .where(or(liveWhere(), lettingGo()));
       const busy = new Set(taken.map((row) => row.member));
       const member = running.find((name) => !busy.has(name));
       if (!member) {
@@ -199,9 +207,6 @@ export async function openBrowser(): Promise<BrowserState> {
       // gets a link that dies ten seconds later, which looks broken instead of broke.
       const balance = await debit(tx, user.id, upfront, "browser", { note: "browser rent: first minute" });
 
-      // Always from a clean browser, however the last session ended.
-      await requestWipe(tx, member, "session opened");
-
       // Six digits can be taken already, so a few tries.
       for (let attempt = 0; attempt < 6; attempt += 1) {
         const slot = newSlot((size) => randomBytes(size));
@@ -210,7 +215,7 @@ export async function openBrowser(): Promise<BrowserState> {
           .values({
             userId: user.id,
             slot,
-            keyHash: createHash("sha256").update(key).digest("hex"),
+            keyHash,
             poolMember: member,
             expiresAt,
             billedThrough: new Date(Date.now() + MINIMUM_MINUTES * 60_000),
@@ -219,10 +224,23 @@ export async function openBrowser(): Promise<BrowserState> {
           })
           .onConflictDoNothing()
           .returning({ id: browserSessions.id });
-        if (made) return { url: `/u/${slot}/${key}/`, expiresAt: expiresAt.toISOString(), balance };
+        if (made) return { id: made.id, url: `/u/${slot}/${key}/`, expiresAt: expiresAt.toISOString(), balance };
       }
       throw new Error("no free slot number"); // Undoes the charge too.
     });
+
+    // With the link only when there's something behind it. If it takes longer, they see it start.
+    const { id, ...state } = made;
+    if (id) {
+      await until(async () => {
+        const [row] = await db
+          .select({ readyAt: browserSessions.readyAt })
+          .from(browserSessions)
+          .where(eq(browserSessions.id, id));
+        return Boolean(row?.readyAt);
+      }, 15_000);
+    }
+    return state;
   } catch (error) {
     if (error instanceof InsufficientFunds) {
       return {
@@ -237,17 +255,13 @@ export async function openBrowser(): Promise<BrowserState> {
 export async function closeBrowser(): Promise<BrowserState> {
   const user = await requireUser();
 
-  const ended = await db
+  await db
     .update(browserSessions)
     .set({ revokedAt: new Date() })
-    .where(and(eq(browserSessions.userId, user.id), liveWhere()))
-    .returning({ member: browserSessions.poolMember });
+    .where(and(eq(browserSessions.userId, user.id), liveWhere()));
 
-  // Nothing of theirs is left in the browser for the next person.
-  // 'close' rather than 'wipe': the browser shuts down rather than restarting
-  // into an empty desktop nobody is looking at.
-  for (const row of ended) await requestWipe(db, row.member, "session closed", "close");
-
+  // So the page can say it's saved.
+  await until(isSaved(user.id), 12_000);
   return {};
 }
 

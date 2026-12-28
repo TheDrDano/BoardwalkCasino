@@ -10,8 +10,10 @@ import { useSession } from "@/components/session";
 import { Chat, Logo } from "@/components/icons";
 import { Icon } from "@/components/icons";
 import { LevelPip } from "@/components/level-badge";
+import { ThemeButton } from "@/components/theme-button";
 import { Avatar, Button, Chips } from "@/components/ui";
-import { MOTIONS, setMotion, useMotion, type Motion } from "@/lib/motion";
+import { setTheme, useTheme, type Theme } from "@/lib/theme";
+import { MOTION_LABELS, MOTIONS, setMotion, useMotion, type Motion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { MAKER } from "@shared/maker.mjs";
 
@@ -31,7 +33,7 @@ import { MAKER } from "@shared/maker.mjs";
  * THERE WAS NO NAVIGATION AT ALL ON A PHONE.
  * ==========================================================================
  *
- * The row below is `hidden md:flex`, and nothing replaced it under that
+ * The row below is hidden on small screens, and nothing replaced it under that
  * breakpoint — so on a phone every page had a logo, a balance, and no way to
  * reach any other page. Not just the browser: the lobby, the games, the
  * rewards, all of it, reachable only by typing a URL.
@@ -41,13 +43,19 @@ import { MAKER } from "@shared/maker.mjs";
  * away, not behind a menu.
  */
 const NAV = [
-  { href: "/", label: "Lobby", icon: "grid" as const },
-  { href: "/live/crash", label: "Crash", icon: "rocket" as const },
-  { href: "/live/holdem", label: "Poker", icon: "cards" as const },
-  { href: "/rewards", label: "Rewards", icon: "ticket" as const },
-  { href: "/leaderboard", label: "Leaders", icon: "trophy" as const },
-  { href: "/browser", label: "Browser", icon: "globe" as const },
+  { href: "/", label: "Lobby", short: "Lobby", icon: "grid" as const },
+  { href: "/games", label: "Solo games", short: "Solo", icon: "dice" as const },
+  { href: "/live", label: "Live tables", short: "Live", icon: "cards" as const },
+  { href: "/rewards", label: "Rewards", short: "Rewards", icon: "ticket" as const },
+  { href: "/leaderboard", label: "Leaders", short: "Leaders", icon: "trophy" as const },
+  { href: "/browser", label: "Browser", short: "Browser", icon: "globe" as const },
 ];
+
+/** A game belongs to the page it's listed on. */
+function isHere(href: string, pathname: string) {
+  if (href === "/") return pathname === "/";
+  return pathname.startsWith(href) || (href === "/games" && pathname.startsWith("/play/"));
+}
 
 export function SiteChrome({ children }: { children: ReactNode }) {
   const { user, status: session } = useSession();
@@ -55,15 +63,14 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [chatOpen, setChatOpen] = useState(false);
 
-
   // The level bar used to be server-rendered only, so it sat still until you
   // reloaded — you could climb a level mid-session and never see it.
   const wagered = Math.max(totalWagered, user?.totalWagered ?? 0);
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-40 border-b border-line/70 bg-sand/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[1800px] items-center gap-3 px-3 sm:px-5">
+      <header className="sticky top-0 z-40 border-b-2 border-line bg-sand/88 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-[1800px] items-center gap-2 lg:gap-3 px-3 sm:px-5">
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Logo size={26} className="text-coral" />
             <span className="sign-text hidden text-lg font-black tracking-tight text-coral sm:inline">
@@ -71,19 +78,20 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-0.5 md:flex">
+          <nav className="hidden items-center gap-0.5 lg:flex">
             {NAV.map((item) => {
-              const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              const active = isHere(item.href, pathname);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "rounded-lg px-3 py-1.5 text-sm font-bold transition-colors",
-                    active ? "bg-mist text-ink" : "text-ink-faint hover:text-ink",
+                    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-bold transition-colors xl:px-3",
+                    active ? "bg-coral-wash text-coral-deep" : "text-ink-soft hover:bg-mist hover:text-ink",
                   )}
+                  aria-current={active ? "page" : undefined}
                 >
+                  <Icon name={item.icon} size={16} className="hidden xl:block" />
                   {item.label}
                 </Link>
               );
@@ -99,7 +107,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                status === "open" ? "animate-pulse-glow bg-grass" : "bg-ash",
+                status === "open" ? "animate-pulse-glow bg-grass" : "bg-line-strong",
               )}
             />
             {online}
@@ -140,11 +148,12 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             </div>
           )}
 
+          <ThemeButton className="hidden sm:block" />
           <button
             type="button"
             onClick={() => setChatOpen((open) => !open)}
             className={cn(
-              "rounded-xl border px-2.5 py-2 text-sm transition-colors",
+              "rounded-xl border px-2.5 py-2 transition-colors",
               chatOpen
                 ? "border-sea/50 bg-sea/10 text-sea"
                 : "border-line bg-mist text-ink-faint hover:text-ink",
@@ -160,9 +169,6 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       <div className="flex flex-1">
         <main className="min-w-0 flex-1">
           {children}
-          {/* Clears the fixed phone nav, so the last line of a page is not
-              hidden under it. Zero above md, where the bar is not rendered. */}
-          <div className="h-16 md:hidden" aria-hidden />
         </main>
 
         {chatOpen ? (
@@ -184,23 +190,22 @@ export function SiteChrome({ children }: { children: ReactNode }) {
 
       {/* ------------------------------------------------------- phone nav */}
       {/*
-        Fixed to the bottom, below `md`, where the desktop row is hidden.
+        Fixed to the bottom, below `lg`, where the desktop row is hidden.
 
         `pb-[env(safe-area-inset-bottom)]` keeps it clear of the home indicator
         on an iPhone; without it the last few pixels of the bar sit under the
         system gesture area and the right-hand item is hard to hit.
 
-        The matching spacer at the end of <main> is what stops the bar covering
-        the last line of every page.
+        The space below the footer is what stops the bar covering the last
+        line of every page.
       */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-line bg-paper/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-line bg-paper/95 backdrop-blur lg:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <div className="mx-auto grid max-w-lg grid-cols-6">
           {NAV.map((item) => {
-            const active =
-              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            const active = isHere(item.href, pathname);
 
             return (
               <Link
@@ -208,19 +213,20 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-bold transition-colors",
+                  "flex flex-col items-center gap-1 px-1 py-2 text-[11px] font-bold transition-colors",
                   active ? "text-coral" : "text-ink-faint",
                 )}
               >
                 <Icon name={item.icon} size={19} />
-                <span className="leading-none">{item.label}</span>
+                <span className="leading-none">{item.short}</span>
               </Link>
             );
           })}
         </div>
       </nav>
 
-      <footer className="border-t border-line/50 px-5 py-6">
+      {/* On a phone the bar covers the bottom of the window, so there's room for it below this. */}
+      <footer className="border-t-2 border-line px-5 py-6 max-lg:pb-24">
         <div className="mx-auto flex max-w-[1800px] flex-col gap-2 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
           <p>
             <strong className="text-ink-soft">Boardwalk Casino</strong>: play money only. No deposits,
@@ -235,6 +241,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             <Link href="/about" className="hover:text-ink">
               About
             </Link>
+            <ThemeChoice />
             <MotionChoice />
             <span>
               A{" "}
@@ -250,12 +257,6 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   );
 }
 
-const MOTION_LABELS: Record<Motion, string> = {
-  full: "Everything",
-  calm: "Games only",
-  off: "Off",
-};
-
 function MotionChoice() {
   const chosen = useMotion();
   useEffect(() => {
@@ -268,13 +269,30 @@ function MotionChoice() {
       <select
         value={chosen}
         onChange={(event) => setMotion(event.target.value as Motion)}
-        className="cursor-pointer rounded bg-transparent font-bold underline"
+        className="cursor-pointer rounded bg-transparent font-bold underline [&>option]:bg-paper"
       >
         {MOTIONS.map((one) => (
           <option key={one} value={one}>
             {MOTION_LABELS[one]}
           </option>
         ))}
+      </select>
+    </label>
+  );
+}
+
+function ThemeChoice() {
+  const chosen = useTheme();
+  return (
+    <label className="hover:text-ink">
+      Look:{" "}
+      <select
+        value={chosen}
+        onChange={(event) => setTheme(event.target.value as Theme)}
+        className="cursor-pointer rounded bg-transparent font-bold underline [&>option]:bg-paper"
+      >
+        <option value="day">Day</option>
+        <option value="night">Night</option>
       </select>
     </label>
   );

@@ -1,5 +1,5 @@
 /**
- * The pier at night, and the firework over it. Limbo and Crash are drawn with this.
+ * The pier, by day and by night, and the firework over it. Limbo and Crash are always at night.
  *
  * Everything takes the canvas and its size. `up` is how far the camera has risen, in heights of
  * the picture: the pier sinks away, and the stars move much slower than that. `wheel` is where
@@ -16,6 +16,95 @@ const noise = (n: number) => {
 
 /** Where the boards of the pier are, from the top. */
 export const PIER = 0.86;
+
+type Tones = {
+  wood: string;
+  hut: string;
+  window: string;
+  stripes: [string, string, string];
+  lamp: string;
+  wheel: [string, string];
+  boards: [string, string];
+  sea: [string, string];
+  shine: [string, string];
+  lit: boolean;
+};
+
+const NIGHT: Tones = {
+  wood: "oklch(0.17 0.04 280)",
+  hut: "oklch(0.17 0.04 280)",
+  window: "oklch(0.8 0.13 78)",
+  stripes: ["oklch(0.42 0.13 26)", "oklch(0.4 0.09 225)", "oklch(0.72 0.03 60)"],
+  lamp: "oklch(0.9 0.12 88)",
+  wheel: ["oklch(0.86 0.15 85)", "oklch(0.68 0.19 32)"],
+  boards: ["oklch(0.34 0.05 45)", "oklch(0.5 0.07 55)"],
+  sea: ["oklch(0.26 0.07 262)", "oklch(0.16 0.05 268)"],
+  shine: ["oklch(0.86 0.13 80)", "oklch(0.7 0.16 35)"],
+  lit: true,
+};
+
+const DAY: Tones = {
+  wood: "oklch(0.5 0.045 250)",
+  hut: "oklch(0.93 0.03 84)",
+  window: "oklch(0.52 0.07 240)",
+  stripes: ["oklch(0.68 0.18 30)", "oklch(0.64 0.12 224)", "oklch(0.98 0.01 84)"],
+  lamp: "oklch(0.97 0.06 90)",
+  wheel: ["oklch(0.8 0.15 78)", "oklch(0.67 0.18 30)"],
+  boards: ["oklch(0.6 0.06 60)", "oklch(0.76 0.06 70)"],
+  sea: ["oklch(0.68 0.1 222)", "oklch(0.52 0.11 236)"],
+  shine: ["oklch(0.97 0.02 210)", "oklch(0.88 0.06 210)"],
+  lit: false,
+};
+
+export function drawDay(ctx: Ctx, w: number, h: number, time: number, wheel = 0.17) {
+  const sky = ctx.createLinearGradient(0, 0, 0, h * PIER);
+  sky.addColorStop(0, "oklch(0.8 0.09 232)");
+  sky.addColorStop(0.6, "oklch(0.91 0.05 215)");
+  sky.addColorStop(1, "oklch(0.95 0.05 78)");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  const sun = Math.min(w, h) * 0.075;
+  const glow = ctx.createRadialGradient(w * 0.84, h * 0.24, sun * 0.6, w * 0.84, h * 0.24, sun * 5);
+  glow.addColorStop(0, "rgba(255,244,200,.9)");
+  glow.addColorStop(0.3, "rgba(255,236,180,.35)");
+  glow.addColorStop(1, "rgba(255,236,180,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "oklch(0.95 0.11 92)";
+  ctx.beginPath();
+  ctx.arc(w * 0.84, h * 0.24, sun, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let n = 0; n < 5; n += 1) {
+    const size = (0.6 + noise(n + 4) * 0.7) * h * 0.075;
+    const x = ((noise(n) + n * 0.23 + time / 260_000) % 1.2) * w - w * 0.1;
+    const y = h * (0.1 + noise(n + 11) * 0.34);
+    ctx.fillStyle = "rgba(255,255,255,.82)";
+    for (const [dx, dy, r] of [[-1.5, 0.25, 0.65], [-0.6, -0.15, 0.95], [0.5, -0.3, 1.1], [1.5, 0.1, 0.8]]) {
+      ctx.beginPath();
+      ctx.arc(x + dx * size, y + dy * size, r * size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillRect(x - size * 1.5, y + size * 0.2, size * 3, size * 0.7);
+  }
+
+  ctx.strokeStyle = "oklch(0.42 0.04 250)";
+  ctx.lineWidth = Math.max(1.2, h / 260);
+  ctx.lineCap = "round";
+  for (let n = 0; n < 4; n += 1) {
+    const x = ((noise(n + 30) + time / (70_000 + n * 9_000)) % 1.1) * w;
+    const y = h * (0.2 + noise(n + 40) * 0.25) + Math.sin(time / 900 + n) * 4;
+    const wing = h * 0.018 * (1 + 0.5 * Math.sin(time / 170 + n * 2));
+    ctx.beginPath();
+    ctx.moveTo(x - h * 0.03, y - wing);
+    ctx.quadraticCurveTo(x - h * 0.012, y - wing, x, y);
+    ctx.quadraticCurveTo(x + h * 0.012, y - wing, x + h * 0.03, y - wing);
+    ctx.stroke();
+  }
+
+  drawPier(ctx, w, h, h * PIER, time, wheel, DAY);
+}
 
 export function drawNight(ctx: Ctx, w: number, h: number, time: number, up = 0, wheel = 0.17) {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -65,9 +154,10 @@ export function drawNight(ctx: Ctx, w: number, h: number, time: number, up = 0, 
   if (ground < h * 1.5) drawPier(ctx, w, h, ground, time, wheel);
 }
 
-function drawPier(ctx: Ctx, w: number, h: number, ground: number, time: number, wheel: number) {
+function drawPier(ctx: Ctx, w: number, h: number, ground: number, time: number, wheel: number, tones = NIGHT) {
   const unit = Math.min(w / 900, h / 460);
-  const dark = "oklch(0.17 0.04 280)";
+  const dark = tones.wood;
+  const [red, blue, white] = tones.stripes;
 
   /* The Ferris wheel */
   const cx = w * wheel;
@@ -102,25 +192,26 @@ function drawPier(ctx: Ctx, w: number, h: number, ground: number, time: number, 
         cx + (x - cx) * (light / 3),
         cy + (y - cy) * (light / 3),
         2.2 * unit,
-        (n + light + Math.floor(time / 400)) % 3 === 0 ? "oklch(0.86 0.15 85)" : "oklch(0.68 0.19 32)",
+        (n + light + Math.floor(time / 400)) % 3 === 0 ? tones.wheel[0] : tones.wheel[1],
+        tones.lit,
       );
     }
   }
 
   /* Tents and a string of lamps */
   for (const [x, size, stripe] of [
-    [0.36, 54, "oklch(0.42 0.13 26)"],
-    [0.44, 40, "oklch(0.4 0.09 225)"],
-    [0.68, 46, "oklch(0.4 0.09 225)"],
-    [0.76, 60, "oklch(0.42 0.13 26)"],
+    [0.36, 54, red],
+    [0.44, 40, blue],
+    [0.68, 46, blue],
+    [0.76, 60, red],
   ] as const) {
     const s = size * unit;
-    ctx.fillStyle = dark;
+    ctx.fillStyle = tones.hut;
     ctx.fillRect(w * x - s * 0.7, ground - s * 0.7, s * 1.4, s * 0.7);
-    ctx.fillStyle = "oklch(0.8 0.13 78)";
+    ctx.fillStyle = tones.window;
     ctx.fillRect(w * x - s * 0.28, ground - s * 0.46, s * 0.56, s * 0.46);
     for (let strip = 0; strip < 6; strip += 1) {
-      ctx.fillStyle = strip % 2 ? "oklch(0.72 0.03 60)" : stripe;
+      ctx.fillStyle = strip % 2 ? white : stripe;
       ctx.beginPath();
       ctx.moveTo(w * x, ground - s * 1.35);
       ctx.lineTo(w * x + (strip / 6 - 0.5) * s * 1.7, ground - s * 0.66);
@@ -142,18 +233,18 @@ function drawPier(ctx: Ctx, w: number, h: number, ground: number, time: number, 
     ctx.stroke();
     for (let lamp = 0; lamp <= 5; lamp += 1) {
       const t = lamp / 5;
-      bulb(ctx, from + (to - from) * t, top + 2 * t * (1 - t) * 26 * unit, 2.4 * unit, "oklch(0.9 0.12 88)");
+      bulb(ctx, from + (to - from) * t, top + 2 * t * (1 - t) * 26 * unit, 2.4 * unit, tones.lamp, tones.lit);
     }
   }
 
   /* The boards, and the sea below them */
-  ctx.fillStyle = "oklch(0.34 0.05 45)";
+  ctx.fillStyle = tones.boards[0];
   ctx.fillRect(0, ground, w, 9 * unit);
-  ctx.fillStyle = "oklch(0.5 0.07 55)";
+  ctx.fillStyle = tones.boards[1];
   ctx.fillRect(0, ground, w, 2.5 * unit);
   const sea = ctx.createLinearGradient(0, ground, 0, ground + h * 0.2);
-  sea.addColorStop(0, "oklch(0.26 0.07 262)");
-  sea.addColorStop(1, "oklch(0.16 0.05 268)");
+  sea.addColorStop(0, tones.sea[0]);
+  sea.addColorStop(1, tones.sea[1]);
   ctx.fillStyle = sea;
   ctx.fillRect(0, ground + 9 * unit, w, h);
   ctx.fillStyle = dark;
@@ -161,19 +252,21 @@ function drawPier(ctx: Ctx, w: number, h: number, ground: number, time: number, 
   for (let n = 0; n < 46; n += 1) {
     const deep = noise(n + 20) * h * 0.14;
     ctx.globalAlpha = 0.16 + 0.2 * Math.sin(time / 700 + n * 2.3) ** 2;
-    ctx.fillStyle = n % 3 ? "oklch(0.86 0.13 80)" : "oklch(0.7 0.16 35)";
+    ctx.fillStyle = n % 3 ? tones.shine[0] : tones.shine[1];
     ctx.fillRect(noise(n) * w + Math.sin(time / 1300 + n) * 5, ground + 16 * unit + deep, (14 + noise(n + 9) * 34) * unit, 1.6);
   }
   ctx.globalAlpha = 1;
 }
 
-function bulb(ctx: Ctx, x: number, y: number, radius: number, fill: string) {
+function bulb(ctx: Ctx, x: number, y: number, radius: number, fill: string, lit: boolean) {
   ctx.fillStyle = fill;
-  ctx.globalAlpha = 0.25;
-  ctx.beginPath();
-  ctx.arc(x, y, radius * 2.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
+  if (lit) {
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fill();

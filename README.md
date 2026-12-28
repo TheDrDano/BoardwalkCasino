@@ -191,6 +191,8 @@ docker compose --profile browsers up -d --build --remove-orphans
 
 Your memory is the real limit. A browser that nobody rents is switched off and uses about 50 MB. One in use takes about 1 GB, and 2 GB at most (`CASINO_BROWSER_MEMORY`). With less than 1.5 GB free, players are told to try again later, so the casino itself keeps running.
 
+A player's logins, history, bookmarks and tabs are saved when they close it, and are back at their next visit. Usually that's a few MB per player, and 100 MB at most (`CASINO_SAVED_BROWSER_MB`). They're encrypted, but whoever runs this server has the key: `CASINO_BROWSER_TOKEN`. After 30 days without a visit they're deleted. Players can turn it off or clear it themselves.
+
 In your Cloudflare Tunnel, add the hostname `b-casino.otmstudio.xyz` with the service `http://192.168.1.50:8090`, using your own `CASINO_BIND` address. Leave **HTTP Host Header** empty. If the hostname already goes to an older version, change it there. For another name, set `CASINO_BROWSER_HOST`, and change it in `browser/policies` and `docker-compose.yml` too.
 
 ## Move your players from the old version
@@ -224,6 +226,7 @@ The panel's overview says whether every balance adds up. After that, delete `cas
 | To do this | Run this |
 | --- | --- |
 | Update the home server | `git pull && docker compose up -d --build` |
+| The same, with the rented browsers | `git pull && docker compose --profile browsers up -d --build --remove-orphans` |
 | Update the site | Nothing. Cloudflare does it when `main` changes. |
 | See what's running | `docker compose ps` |
 | Read the log | `docker compose logs -f casino-www casino-realtime` |
@@ -234,7 +237,7 @@ The panel's overview says whether every balance adds up. After that, delete `cas
 
 A restart never costs anyone tokens. Bets in a live round are given back, and so are stacks at a poker table. Solo rounds go on where they were.
 
-The backups are on the same machine as the database. Copy them somewhere else now and then, together with the volume `casino-avatars`.
+The backups are on the same machine as the database. Copy them somewhere else now and then, together with the volumes `casino-avatars` and `casino-saved-browsers`.
 
 **Cloudflare's free plan** allows 100,000 Worker requests a day for your whole account. Loading pages is free. Each bet is a request to this Worker and one to OSapi, and a live table is one connection, however long someone plays.
 

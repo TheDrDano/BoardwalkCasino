@@ -2,16 +2,16 @@
 # Puts this host's interception CA where Chromium will actually look.
 #
 # =============================================================================
-# RUN AT STARTUP *AND* AFTER EVERY PROFILE WIPE. BOTH, OR TLS BREAKS.
+# RUN AT STARTUP *AND* EVERY TIME THE BROWSER IS EMPTIED. BOTH, OR TLS BREAKS.
 # =============================================================================
 #
 # Chromium keeps its trusted roots in an NSS database under /config/.pki, not in
-# the system trust store. That directory is part of the profile, so the wipe
+# the system trust store. That directory is part of the profile, so emptying it
 # agent destroys it along with the cookies and history -- which would leave the
 # browser unable to verify any site at all until the container restarted, with
 # ERR_CERT_AUTHORITY_INVALID on everything and no obvious cause.
 #
-# So this is a script rather than a few lines in the init hook: the wipe calls
+# So this is a script rather than a few lines in the init hook: the agent calls
 # it too, immediately after deleting, and it is safe to run any number of times.
 
 set -uo pipefail

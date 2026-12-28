@@ -115,7 +115,7 @@ export function LimboBoard({ result, revealing, input, setInput, busy }: BoardPr
 
       <div className="mx-auto grid w-full max-w-3xl items-end gap-x-6 gap-y-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1.5 flex justify-between text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+          <span className="mb-1.5 flex justify-between text-xs font-bold text-ink-soft">
             Target multiplier
             <span className="normal-case tracking-normal">
               Win chance <span className="tnum text-ink">{chance.toFixed(chance < 1 ? 4 : 2)}%</span>

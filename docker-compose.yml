@@ -57,9 +57,12 @@ services:
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       REALTIME_INTERNAL_URL: http://casino-realtime:3031
       BROWSER_ROUTER_URL: http://casino-browser-proxy:8080
+      CASINO_SAVED_BROWSER_MB: ${CASINO_SAVED_BROWSER_MB:-100}
     volumes:
       # Profile pictures. The database only has their names, so back this up with it.
       - casino-avatars:/var/boardwalk/avatars
+      # The rented browsers players left, encrypted. Without this volume everyone starts empty again.
+      - casino-saved-browsers:/var/boardwalk/browsers
     depends_on: *needs-database
     networks: [casino-internal, casino-edge]
 
@@ -230,6 +233,7 @@ volumes:
   casino-db-data: { name: casino-db-data }
   casino-backups: { name: casino-backups }
   casino-avatars: { name: casino-avatars }
+  casino-saved-browsers: { name: casino-saved-browsers }
 
 networks:
   # Can reach the internet: for email, Google sign-in and what the browsers load.

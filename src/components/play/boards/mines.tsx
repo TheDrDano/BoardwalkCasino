@@ -107,11 +107,11 @@ export function MinesBoard({ result, round, input, setInput, busy, act }: BoardP
         <div className="w-full max-w-sm space-y-3 group-data-wide/fit:max-w-[280px]">
           <div className="grid grid-cols-2 gap-3 text-center">
             <div className="rounded-xl border border-line bg-sand/40 px-3 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">Current</p>
+              <p className="text-xs font-bold text-ink-soft">Current</p>
               <Multiplier value={round?.cashout ?? 1} className="text-lg" />
             </div>
             <div className="rounded-xl border border-line bg-sand/40 px-3 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">Next tile</p>
+              <p className="text-xs font-bold text-ink-soft">Next tile</p>
               <Multiplier value={state?.next ?? 0} className="text-lg" />
             </div>
           </div>
@@ -127,7 +127,7 @@ export function MinesBoard({ result, round, input, setInput, busy, act }: BoardP
         </div>
       ) : (
         <div className="w-full max-w-sm group-data-wide/fit:max-w-[280px]">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+          <p className="mb-2 text-xs font-bold text-ink-soft">
             Mines: <span className="tnum text-ink">{mines}</span>
           </p>
           <input

@@ -147,10 +147,12 @@ export function RouletteWheel({
         })}
       </svg>
 
+      {/* Round, because the corners of a square that turns stick out and make the page wider. */}
+      <div className="absolute inset-0 overflow-hidden rounded-full">
       <svg
         ref={rotor}
         viewBox="-104 -104 208 208"
-        className="absolute inset-0 h-full w-full will-change-transform"
+        className="h-full w-full will-change-transform"
         aria-hidden
       >
         <circle r={ROTOR + 0.8} fill="var(--color-sunshine-deep)" />
@@ -180,6 +182,7 @@ export function RouletteWheel({
         })}
         <circle r={HUB} fill="var(--color-sunshine-deep)" />
       </svg>
+      </div>
 
       <svg
         viewBox="-104 -104 208 208"
@@ -220,7 +223,7 @@ export function RouletteWheel({
             {spin.pocket}
           </span>
         ) : (
-          <span className="px-2 text-[11px] font-black uppercase leading-tight tracking-wide text-ink-faint">
+          <span className="px-2 text-xs font-black leading-tight text-ink-soft">
             {rolling ? "No more bets" : idleLabel}
           </span>
         )}

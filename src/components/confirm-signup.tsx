@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { AuthFrame } from "@/components/auth-form";
 import { ConfirmForm } from "@/components/confirm-form";
 import { useSession } from "@/components/session";
 import { Loading } from "@/components/ui";
@@ -24,13 +25,13 @@ export function ConfirmSignup() {
   if (!data?.pending) return <Loading error={error} />;
 
   return (
-    <div className="mx-auto max-w-md px-3 py-10 sm:px-5">
-      <h1 className="sign-text mb-1 text-3xl font-black text-coral">Check your email</h1>
+    <AuthFrame>
+      <h1 className="mb-1 text-3xl font-black text-ink">Check your email</h1>
       <p className="mb-6 text-sm leading-relaxed text-ink-soft">
         We sent a six-digit code to <strong className="text-ink">{data.pending.email}</strong>. Enter
         it to finish making <strong className="text-ink">{data.pending.username}</strong>.
       </p>
       <ConfirmForm email={data.pending.email} />
-    </div>
+    </AuthFrame>
   );
 }

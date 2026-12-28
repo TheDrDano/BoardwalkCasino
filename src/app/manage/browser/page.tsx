@@ -7,22 +7,23 @@ import { Empty, PageTitle, Section, Tabs, td, th } from "@/components/admin/part
 import { inputClass } from "@/components/admin/styles";
 import { Panel } from "@/components/ui";
 import { db } from "@/db";
-import { browserBlocklist, browserRequests, browserSearches, browserSessions, users } from "@/db/schema";
+import { browserBlocklist, browserRequests, browserSearches, browserSessions, savedBrowsers, users } from "@/db/schema";
 import { cn, timeAgo } from "@/lib/utils";
 import {
   addBrowserBlock,
+  clearPlayerBrowser,
   removeBrowserBlock,
   revokeBrowserSession,
   setBrowsersPaused,
 } from "@/server/admin/house";
 import { hasRole } from "@/server/auth";
 import { BROWSERS_PAUSED, flagState } from "@/server/settings";
-import { REFUSED_SEARCHES } from "@shared/browser-policy.mjs";
+import { REFUSED_SEARCHES, SAVED_DAYS } from "@shared/browser-policy.mjs";
 
 export const metadata = { title: "Browsers" };
 export const dynamic = "force-dynamic";
 
-const TABS = { open: "Open now", searches: "Searches", sites: "Sites", blocks: "Blocked" };
+const TABS = { open: "Open now", saved: "Saved", searches: "Searches", sites: "Sites", blocks: "Blocked" };
 
 /** Who rents a browser, what was looked up in it, and what's refused. */
 export default async function BrowsersPage({
@@ -81,6 +82,7 @@ export default async function BrowsersPage({
       </div>
 
       {tab === "open" ? <Open admin={admin} /> : null}
+      {tab === "saved" ? <Saved admin={admin} /> : null}
       {tab === "searches" ? <Searches refused={refused} /> : null}
       {tab === "sites" ? <Sites refused={refused} /> : null}
       {tab === "blocks" ? <Blocks admin={admin} /> : null}
@@ -127,6 +129,50 @@ async function Open({ admin }: { admin: boolean }) {
         ))}
       </ul>
     </Panel>
+  );
+}
+
+async function Saved({ admin }: { admin: boolean }) {
+  const rows = await db
+    .select({
+      userId: savedBrowsers.userId,
+      savedAt: savedBrowsers.savedAt,
+      bytes: savedBrowsers.bytes,
+      username: users.displayName,
+    })
+    .from(savedBrowsers)
+    .innerJoin(users, eq(users.id, savedBrowsers.userId))
+    .where(isNotNull(savedBrowsers.savedAt))
+    .orderBy(desc(savedBrowsers.bytes));
+  const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+  return (
+    <Section
+      title={`${rows.length} saved, ${megabytes(rows.reduce((sum, row) => sum + row.bytes, 0))} in all`}
+      note={`A player's logins, history and tabs, for their next visit. Deleted after ${SAVED_DAYS} days without one.`}
+      flush
+    >
+      {rows.length === 0 ? <Empty>Nobody has one yet. It&apos;s saved when they close their browser.</Empty> : null}
+      <ul className="divide-y divide-line/60">
+        {rows.map((row) => (
+          <li key={row.userId} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+            <p className="text-ink-soft">
+              <Link href={`/manage/users/${row.userId}`} className="font-bold text-ink hover:underline">
+                {row.username}
+              </Link>
+              , {megabytes(row.bytes)}, saved {timeAgo(row.savedAt!)}
+            </p>
+            {admin ? (
+              <ActionForm action={clearPlayerBrowser} fields={{ userId: row.userId }}>
+                <Submit tone="bad" confirm="Delete it for good?">
+                  Delete
+                </Submit>
+              </ActionForm>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 

@@ -18,7 +18,8 @@ import {
   StakeInput,
 } from "@/components/ui";
 import { ChipStack } from "@/components/live/chip-stack";
-import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
+import { JoinNotice, TableCard, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
+import { Page, PageHero } from "@/components/page";
 import { Fit, type Size } from "@/components/play/fit";
 import { TableChat } from "@/components/live/table-chat";
 import { parseChips } from "@shared/chips.mjs";
@@ -143,50 +144,32 @@ export function LiveBlackjackGame({ signedIn }: { signedIn: boolean }) {
 
   if (!tableId) {
     return (
-      <div className="mx-auto max-w-6xl px-3 py-6 sm:px-5">
-        <div className="mb-5 flex flex-wrap items-center gap-3">
-          <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
-            <Icon name="arrowLeft" size={15} /> Lobby
-          </Link>
-          <Icon name="chips" size={26} className="text-coral" />
-          <h1 className="text-xl font-black text-ink">Live Blackjack</h1>
-          <Badge tone="berry">Live</Badge>
-        </div>
-
+      <Page>
+        <PageHero
+          title="Live Blackjack"
+          lead="Everyone plays from the same six decks, dealt until three quarters are gone. Counting works here, and the running count is on the table for everybody."
+        />
         <JoinNotice feature="liveTables" what="Live Blackjack" />
-
-        <p className="mb-4 text-sm text-ink-soft">
-          Everyone plays from the same six decks, dealt until three quarters are gone. Counting
-          works here, and the running count is on screen for everybody.
-        </p>
-
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tables.length === 0 ? (
-            <Panel className="text-center text-sm text-ink-faint sm:col-span-2">
+            <Panel className="col-span-full py-10 text-center text-sm text-ink-soft">
               {status === "open" ? "No tables running." : waiting}
             </Panel>
           ) : (
             tables.map((table) => (
-              <button
+              <TableCard
                 key={table.id}
-                type="button"
-                onClick={() => setTableId(table.id)}
-                className="panel p-4 text-left transition-all hover:-translate-y-0.5 hover:border-line-strong"
+                name={table.name}
+                seated={table.seated}
+                seats={table.maxSeats}
+                onOpen={() => setTableId(table.id)}
               >
-                <div className="flex items-start justify-between">
-                  <h2 className="text-base font-black text-ink">{table.name}</h2>
-                  <Badge tone={table.seated > 0 ? "grass" : "neutral"}>
-                    {table.seated}/{table.maxSeats}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-xs text-ink-faint">
-                  <Chips credits={table.minBet} /> – <Chips credits={table.maxBet} />
-                </p>
-              </button>
+                Bet <Chips credits={table.minBet} /> to <Chips credits={table.maxBet} />
+              </TableCard>
             ))
           )}
         </div>
-      </div>
+      </Page>
     );
   }
 

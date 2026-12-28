@@ -21,7 +21,17 @@ export function mailConfigured(): boolean {
   return Boolean(API_KEY && FROM);
 }
 
+/** `reason` is for the staff, and never for a player: it can name this account at Resend. */
 export type SendResult = { delivered: boolean; reason?: string };
+
+function resendMessage(body: string): string | null {
+  try {
+    const { message } = JSON.parse(body) as { message?: unknown };
+    return typeof message === "string" ? message.slice(0, 300) : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function send(
   to: string,
@@ -31,7 +41,7 @@ export async function send(
 ): Promise<SendResult> {
   if (!mailConfigured()) {
     console.warn(`[mail] no provider configured — would have sent to ${to}: ${subject}\n${text}`);
-    return { delivered: false, reason: "no provider configured" };
+    return { delivered: false, reason: "RESEND_API_KEY or MAIL_FROM is missing in .env." };
   }
 
   try {
@@ -55,13 +65,13 @@ export async function send(
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
       console.error(`[mail] resend returned ${response.status}: ${detail.slice(0, 200)}`);
-      return { delivered: false, reason: `provider returned ${response.status}` };
+      return { delivered: false, reason: `Resend says: ${resendMessage(detail) ?? response.status}` };
     }
 
     return { delivered: true };
   } catch (error) {
     console.error("[mail] send failed:", (error as Error).message);
-    return { delivered: false, reason: "send failed" };
+    return { delivered: false, reason: "Resend can't be reached from this server." };
   }
 }
 

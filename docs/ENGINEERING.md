@@ -97,6 +97,9 @@ Someone else's browsing happens inside your network, so the rules here matter mo
 
 - `CASINO_BROWSERS` is the only place that says how many there are. The filter and the router find them through Docker's DNS (`browser/members.mjs`), and the app asks the router which ones answer.
 - They aren't started per player, because that needs the Docker socket, and whoever holds that is root on the machine. An unrented one has Chromium switched off, so a lot of them cost little.
+- Every container asks every few seconds whose browser it should be (`browser/services/browser-agent`), and saves, empties and loads itself until that's so. The app only starts and ends sessions. Don't add messages to a container that have to arrive at the right moment.
+- A container says which session it wants to save or load, but never which container it is: the filter reads that off the connection. A page in a browser can't talk to the agent's address, because it can't send the header.
+- Until a container has let go of an ended session, nobody else gets it, and the player can't open another one. Otherwise they'd get their browser from before the last visit.
 - The browsers are on a network of their own that leads only to the filter, `casino-browser-proxy`. Never give one another network or a port.
 - The filter refuses every private address, and does so as part of the name lookup itself (`shared/netguard.mjs`). Checking first and connecting afterwards would leave a gap for a name that changes its answer in between.
 - `npm test` checks this first. If that fails, don't loosen the test.
@@ -107,5 +110,6 @@ Someone else's browsing happens inside your network, so the rules here matter mo
 - **Rank players, not bets.** A list of best wins needs `distinct on (user_id)`, or one lucky player fills it.
 - **A form action clears its form,** also when it was refused. That's why the panel's forms submit by hand (`src/components/admin/form.tsx`).
 - **Constants can't come from a `"use client"` file into a server page.** They arrive as something else, without an error.
+- **Text on a colour that stays the same at night** (a yellow button, a card) is `text-navy`, not `text-ink`. The colours for day and night are in `globals.css`.
 - **Profile pictures are files,** in the volume `casino-avatars`. The type is read from the file itself, and SVG is refused because it can hold scripts.
 - **Health checks ask whether the program is alive,** not whether the database is. A short database problem is no reason to restart a poker table.

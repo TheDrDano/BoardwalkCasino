@@ -1,0 +1,182 @@
+#!/usr/bin/with-contenv bash
+# Keeps the right player's browser in this container.
+#
+# Every few seconds it tells the casino whose browser is in here, and hears whose it should be. If
+# that's someone else, or nobody: save what's here if the casino wants it, empty everything, and
+# load the next one. It never has to be told something at the right moment, so a restart on either
+# side can't leave one player's logins for the next.
+#
+# A new container per player would be simpler, but that needs the Docker socket, and whoever holds
+# that is root on the machine.
+#
+# This runs as root, and what it packs and unpacks was made by a browser that a stranger drives.
+# So tar runs as the browser's own user, and can't write anywhere the browser couldn't.
+
+set -uo pipefail
+
+# Neither name exists. The filter answers them, and it's the only thing this container can reach.
+CASINO="${BROWSER_AGENT_URL:-http://agent.boardwalk}"
+FILTER="${BROWSER_PROXY:-http://casino-browser-proxy:3128}"
+INTERVAL="${BROWSER_AGENT_INTERVAL:-3}"
+
+# The screen and the desktop. Chromium starts once, when this does, and nothing brings it back
+# after that. (Until the end of 2026 the image had svc-de and svc-watchdog for this. If a new
+# version changes it again, the check at the start below says so in the log.)
+DESKTOP=/run/service/svc-selkies
+
+HOME_DIR=/config
+PROFILE="${HOME_DIR}/.config/chromium"
+# Outside the browser's own folders, and only root can write it.
+HELD_FILE=/var/lib/boardwalk-held
+ARCHIVE=/tmp/boardwalk-browser.tgz
+
+# Everything Chromium keeps a person's life in.
+PLACES=("${PROFILE}" "${HOME_DIR}/.cache" "${HOME_DIR}/.pki" "${HOME_DIR}/Downloads" "${HOME_DIR}/Desktop")
+
+# What Chromium can fetch or work out again. Without these a browser is a few MB.
+SKIP=(
+  --exclude='Default/Cache' --exclude='Default/Code Cache' --exclude='Default/GPUCache'
+  --exclude='Default/Dawn*Cache' --exclude='Default/blob_storage' --exclude='Default/Shared Dictionary'
+  --exclude='Default/Service Worker/CacheStorage' --exclude='Default/Service Worker/ScriptCache'
+  --exclude='Default/optimization_guide*' --exclude='Default/Download Service'
+)
+
+say() { echo "[agent] $*"; }
+
+# The header is what a web page can't send without asking first, so no page can pretend to be this.
+ask() { curl -sS --noproxy '' -x "${FILTER}" -H 'X-Boardwalk-Agent: 1' "$@"; }
+
+# The browser itself, and not the processes it starts.
+main_chromium() {
+  local pid
+  for pid in $(pgrep -x chromium); do
+    tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -q -- ' --type=' || echo "${pid}"
+  done
+}
+
+# Asked nicely it writes down its tabs and cookies first.
+stop_chromium() {
+  local pids n
+  pids="$(main_chromium)"
+  if [[ -n "${pids}" ]]; then
+    # shellcheck disable=SC2086
+    kill -TERM ${pids} 2>/dev/null
+    for ((n = 0; n < 40; n++)); do
+      pgrep -x chromium >/dev/null || return 0
+      sleep 0.2
+    done
+    say "Chromium didn't stop by itself"
+  fi
+  pkill -9 -x chromium 2>/dev/null
+  sleep 0.3
+}
+
+save() {
+  local session="$1" code n
+  [[ -d "${PROFILE}/Default" ]] || return 0
+  rm -f "${ARCHIVE}"
+  # 1 means that a file changed meanwhile, which can't matter with Chromium gone.
+  s6-setuidgid abc tar -C "${PROFILE}" "${SKIP[@]}" --ignore-failed-read -czf "${ARCHIVE}" 'Local State' Default 2>/dev/null
+  if (( $? > 1 )) || ! gzip -t "${ARCHIVE}" 2>/dev/null; then
+    say "could not pack it"
+    return 0
+  fi
+  for ((n = 0; n < 4; n++)); do
+    code="$(ask --max-time 60 -o /dev/null -w '%{http_code}' -T "${ARCHIVE}" -H "X-Browser-Session: ${session}" "${CASINO}/saved")"
+    case "${code}" in
+      200) say "saved, $(( $(stat -c %s "${ARCHIVE}") / 1024 )) KB"; return 0 ;;
+      4*) say "not saved: ${code}"; return 0 ;;
+    esac
+    sleep 2
+  done
+  say "not saved: the casino doesn't answer"
+}
+
+empty() {
+  local place
+  for place in "${PLACES[@]}"; do rm -rf "${place}"; done
+  rm -f "${ARCHIVE}" "${HELD_FILE}"
+  # That took Chromium's list of trusted certificates with it. Without yours, if you use one, it
+  # refuses every https site.
+  /usr/local/bin/boardwalk-trust-ca || true
+}
+
+load() {
+  local session="$1" code
+  s6-setuidgid abc mkdir -p "${PROFILE}"
+  code="$(ask --max-time 60 -o "${ARCHIVE}" -w '%{http_code}' -H "X-Browser-Session: ${session}" "${CASINO}/saved")"
+  # curl says so when it breaks off halfway, which is also what happens when it was tampered with.
+  if (( $? == 0 )) && [[ "${code}" == 200 ]]; then
+    chmod 644 "${ARCHIVE}"
+    if s6-setuidgid abc tar -C "${PROFILE}" -xzf "${ARCHIVE}" 2>/dev/null; then
+      say "loaded, $(( $(stat -c %s "${ARCHIVE}") / 1024 )) KB"
+    else
+      say "what was saved is broken, so this one starts empty"
+      rm -rf "${PROFILE}"
+    fi
+  else
+    say "nothing to load (${code})"
+  fi
+  rm -f "${ARCHIVE}"
+}
+
+# The screen is there a few seconds after its service. Whoever gets the link before that sees an
+# error, so it isn't ready until this answers.
+wait_for_screen() {
+  local n
+  for ((n = 0; n < 60; n++)); do
+    curl -fsS --noproxy '*' --max-time 2 -o /dev/null http://127.0.0.1:3000/ 2>/dev/null && return
+    sleep 0.3
+  done
+  say "the screen takes long to start"
+}
+
+# Another player gets another desktop too, so nothing of the last one is on the screen.
+change() {
+  local next="$1" keep="$2"
+  # Chromium first: when its screen disappears it doesn't get to write anything down.
+  stop_chromium
+  if [[ -n "${HELD}" && "${keep}" == true ]]; then save "${HELD}"; fi
+  if [[ -n "${next}" ]]; then
+    s6-svc -wD -T 8000 -d "${DESKTOP}" || true
+    pkill -9 -x chromium 2>/dev/null
+  fi
+  empty
+  if [[ -n "${next}" ]]; then
+    load "${next}"
+    echo "${next}" > "${HELD_FILE}"
+    s6-svc -u "${DESKTOP}" || true
+    wait_for_screen
+    say "ready for the next player"
+  else
+    # The desktop stays on. It uses next to nothing, and the router only offers a browser that
+    # answers.
+    say "empty and switched off"
+  fi
+  HELD="${next}"
+}
+
+say "started, asking every ${INTERVAL}s"
+[[ -d "${DESKTOP}" ]] || say "ERROR: ${DESKTOP} is gone. This image starts its desktop another way, so browsers can't be restarted."
+
+# After a restart in the middle of a visit, their browser is still in here.
+HELD="$(cat "${HELD_FILE}" 2>/dev/null || true)"
+# The image starts Chromium by itself, also when nobody rents this one.
+FIRST=1
+
+while true; do
+  answer="$(ask --max-time 8 -X POST -H "X-Browser-Session: ${HELD}" "${CASINO}/poll" 2>/dev/null || true)"
+  # No answer means the casino is restarting. A browser that goes on working through that is right.
+  if [[ "${answer}" == *'"session":'* ]]; then
+    next="$(sed -n 's/.*"session":"\([0-9a-f-]*\)".*/\1/p' <<< "${answer}")"
+    keep=false
+    [[ "${answer}" == *'"save":true'* ]] && keep=true
+    if [[ "${next}" != "${HELD}" ]] || { (( FIRST )) && [[ -z "${HELD}" ]]; }; then
+      change "${next}" "${keep}"
+      FIRST=0
+      continue # Say right away that it's done: someone may be waiting for it.
+    fi
+    FIRST=0
+  fi
+  sleep "${INTERVAL}"
+done

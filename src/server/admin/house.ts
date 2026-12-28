@@ -9,6 +9,7 @@ import { operatorAction, record, Refused, text } from "@/server/admin/action";
 import { closeAllBrowsers, closeBrowserSession } from "@/server/admin/close-browsers";
 import { blockEmail, unblockEmail } from "@/server/email-block";
 import { operatorEmail, send } from "@/server/mail";
+import { clearSavedBrowser } from "@/server/saved-browsers";
 import { BROWSERS_PAUSED, setFlag } from "@/server/settings";
 
 const nameOf = (key: string) => GAMES_BY_KEY[key]?.name ?? key;
@@ -83,7 +84,7 @@ export const deleteMessage = operatorAction("mod", async (actor, form) => {
 export const setBrowsersPaused = operatorAction("admin", async (actor, form) => {
   const paused = form.get("paused") === "true";
   await setFlag(BROWSERS_PAUSED, paused, actor.id);
-  const stopped = paused ? (await closeAllBrowsers("browsers paused")).length : 0;
+  const stopped = paused ? (await closeAllBrowsers()).length : 0;
 
   await record(actor, paused ? "browser.pause" : "browser.resume", {
     type: "setting",
@@ -95,10 +96,20 @@ export const setBrowsersPaused = operatorAction("admin", async (actor, form) => 
 });
 
 export const revokeBrowserSession = operatorAction("admin", async (actor, form) => {
-  const ended = await closeBrowserSession(text(form, "id"), "revoked by an operator");
+  const ended = await closeBrowserSession(text(form, "id"));
   if (!ended) throw new Refused("That session was over already.");
   await record(actor, "browser.session.revoke", { type: "user", id: ended.userId }, { slot: ended.slot });
   return "Closed.";
+});
+
+/** What was saved for their next visit. It can't be brought back. */
+export const clearPlayerBrowser = operatorAction("admin", async (actor, form) => {
+  const id = text(form, "userId");
+  const [player] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, id)).limit(1);
+  if (!player) throw new Refused("That player is gone already.");
+  await clearSavedBrowser(id);
+  await record(actor, "browser.clear", { type: "user", id });
+  return `${player.name}'s saved browser is deleted.`;
 });
 
 export const addBrowserBlock = operatorAction("admin", async (actor, form) => {
@@ -177,10 +188,12 @@ export const sendPlayerEmail = operatorAction("owner", async (actor, form) => {
   }
 
   let sent = 0;
+  let reason = "";
   for (const player of recipients) {
     const message = operatorEmail(subject, body, player.name);
     const result = await send(player.email!, message.subject, message.text, message.html);
     if (result.delivered) sent += 1;
+    else reason = result.reason ?? "";
   }
   const failed = recipients.length - sent;
 
@@ -191,6 +204,6 @@ export const sendPlayerEmail = operatorAction("owner", async (actor, form) => {
     { subject, audience: everyone ? "all" : "one", recipients: recipients.length, sent, failed },
   );
 
-  if (sent === 0) throw new Refused("It couldn't be sent. Check the email settings in .env.");
-  return failed > 0 ? `Sent to ${sent}. ${failed} didn't go through.` : `Sent to ${sent}.`;
+  if (sent === 0) throw new Refused(`It wasn't sent. ${reason}`);
+  return failed > 0 ? `Sent to ${sent}. ${failed} didn't go through. ${reason}` : `Sent to ${sent}.`;
 });

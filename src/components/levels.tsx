@@ -3,6 +3,8 @@
 import Link from "next/link";
 
 import { Icon } from "@/components/icons";
+import { linkButton } from "@/components/link-button";
+import { Page, PageHero } from "@/components/page";
 import { useRealtime } from "@/components/realtime-provider";
 import { useSession } from "@/components/session";
 import { Badge, Chips, Panel } from "@/components/ui";
@@ -25,119 +27,100 @@ export function Levels() {
   const me = user ? levelFor(Math.max(totalWagered, user.totalWagered), user.levelOverride) : null;
 
   return (
-    <div className="mx-auto max-w-3xl px-3 py-6 sm:px-5">
-      <h1 className="sign-text mb-1 text-3xl font-black text-coral">Levels</h1>
-      <p className="mb-6 max-w-xl text-sm leading-relaxed text-ink-soft">
-        You level up by <strong className="text-ink">betting</strong>, whether you win or lose. Every
-        solo game is open from level 1.
-      </p>
+    <Page>
+      <PageHero
+        title="Levels"
+        lead="You go up by betting, whether you win or lose. Every solo game is open from level 1."
+      />
 
       {me ? (
-        <Panel className="mb-6">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl border-2 border-sea bg-sea-wash">
-              <span className="tnum text-xl font-black leading-none text-sea-deep">{me.level}</span>
-              <Icon name="trophy" size={12} className="mt-0.5 text-sea-deep" />
-            </span>
-
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-2 text-lg font-black text-ink">
-                {me.name}
-                {me.overridden ? <Badge tone="coral">set by an operator</Badge> : null}
+        <Panel className="flex flex-wrap items-center gap-5 p-5">
+          <span className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-sea bg-sea-wash text-sea-deep">
+            <span className="tnum text-3xl font-black leading-none">{me.level}</span>
+            <Icon name="trophy" size={16} className="mt-1" />
+          </span>
+          <div className="min-w-[220px] flex-1">
+            <p className="flex flex-wrap items-center gap-2 text-2xl font-black text-ink">
+              {me.name}
+              {me.overridden ? <Badge tone="coral">Set by the staff</Badge> : null}
+            </p>
+            {me.next && !me.overridden ? (
+              <>
+                <div className="mt-3 h-3 overflow-hidden rounded-full border border-line bg-mist">
+                  <div className="h-full rounded-full bg-sea" style={{ width: `${me.progress * 100}%` }} />
+                </div>
+                <p className="mt-2 text-sm text-ink-soft">
+                  <Chips credits={me.remaining} compact /> more in bets to reach level {me.next.level},{" "}
+                  {me.next.name}.
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-ink-soft">
+                <Chips credits={me.wagered} compact /> wagered so far.
               </p>
-              <p className="text-xs text-ink-faint">
-                <Chips credits={me.wagered} compact /> wagered
-                {me.next && !me.overridden ? (
-                  <>
-                    {" · "}
-                    <Chips credits={me.remaining} compact /> more to level {me.next.level}
-                  </>
-                ) : null}
-              </p>
-            </div>
+            )}
           </div>
         </Panel>
-      ) : status !== "ready" ? null : (
-        <Panel className="mb-6 text-center text-sm text-ink-soft">
-          <Link href="/register" className="font-bold text-sea hover:underline">
+      ) : status === "ready" ? (
+        <Panel className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <p className="font-bold text-ink">Make an account to start at level 1.</p>
+          <Link href="/register" className={linkButton.primary}>
             Make an account
-          </Link>{" "}
-          to start levelling.
+          </Link>
         </Panel>
-      )}
+      ) : null}
 
-      <Panel className="p-0">
+      <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {LEVELS.map((entry: { level: number; name: string; wagered: number }) => {
           const reached = me ? me.level >= entry.level : false;
-          const current = me ? me.level === entry.level : false;
+          const current = me?.level === entry.level;
           const unlocks = UNLOCKS_BY_LEVEL[entry.level] ?? [];
-
           return (
-            <div
+            <li
               key={entry.level}
+              aria-current={current ? "step" : undefined}
               className={cn(
-                "flex items-center gap-3 border-b-2 border-line px-4 py-3 last:border-0",
-                current ? "bg-sea-wash" : reached ? "bg-grass-wash/40" : "",
+                "flex flex-col rounded-card border-2 p-4",
+                current ? "border-sea bg-sea-wash" : reached ? "border-grass/50 bg-paper" : "border-line bg-paper",
               )}
             >
-              <span
-                className={cn(
-                  "tnum flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-sm font-black",
-                  current
-                    ? "border-sea bg-paper text-sea-deep"
-                    : reached
-                      ? "border-grass bg-paper text-grass"
-                      : "border-line bg-mist text-ink-faint",
-                )}
-              >
-                {entry.level}
-              </span>
-
-              <div className="min-w-0 flex-1">
-                <p
+              <div className="flex items-center justify-between">
+                <span
                   className={cn(
-                    "text-sm font-black",
-                    reached ? "text-ink" : "text-ink-faint",
+                    "tnum flex h-10 w-10 items-center justify-center rounded-xl text-lg font-black",
+                    current ? "bg-sea text-white" : reached ? "bg-grass text-white" : "bg-mist text-ink-faint",
                   )}
                 >
-                  {entry.name}
-                </p>
-                {unlocks.length > 0 ? (
-                  <p className="text-[11px] font-bold text-coral-deep">
-                    Unlocks: {unlocks.join(" · ")}
-                  </p>
+                  {entry.level}
+                </span>
+                {reached ? (
+                  <Icon name="shield" size={18} className="text-grass" title="Reached" />
                 ) : (
-                  <p className="text-[11px] text-ink-faint">No new unlocks</p>
+                  <Icon name="lock" size={18} className="text-ink-faint" title="Not reached yet" />
                 )}
               </div>
-
-              <div className="shrink-0 text-right">
-                <p className="tnum text-xs font-bold text-ink">
-                  {entry.wagered === 0 ? (
-                    "start"
-                  ) : (
-                    <Chips credits={entry.wagered} compact />
-                  )}
+              <p className="mt-3 font-black text-ink">{entry.name}</p>
+              <p className="text-sm text-ink-soft">
+                {entry.wagered === 0 ? "Where everybody starts" : (
+                  <>
+                    <Chips credits={entry.wagered} compact /> in bets
+                  </>
+                )}
+              </p>
+              {unlocks.length > 0 ? (
+                <p className="mt-3 border-t-2 border-line pt-2 text-sm font-bold text-coral-deep">
+                  Opens {unlocks.join(", ")}
                 </p>
-                <p className="text-[10px] uppercase tracking-wide text-ink-faint">
-                  {entry.wagered === 0 ? "" : "wagered"}
-                </p>
-              </div>
-
-              {reached ? (
-                <Icon name="shield" size={16} className="shrink-0 text-grass" />
-              ) : (
-                <span className="w-4 shrink-0" />
-              )}
-            </div>
+              ) : null}
+            </li>
           );
         })}
-      </Panel>
+      </ol>
 
-      <p className="mt-4 text-[11px] leading-relaxed text-ink-faint">
-        The live tables open later because they&apos;re shared: an empty seat holds everybody else
-        up. The draws need level 2 so nobody can enter them with a pile of new accounts.
+      <p className="max-w-2xl text-sm leading-relaxed text-ink-soft">
+        The live tables open later because they&apos;re shared: an empty seat holds everybody else up.
+        The draws need level 2, so nobody can enter them with a pile of new accounts.
       </p>
-    </div>
+    </Page>
   );
 }

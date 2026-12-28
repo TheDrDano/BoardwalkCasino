@@ -19,9 +19,10 @@
    bright afternoon — friendly, legible, and obviously not somewhere you are
    losing money.
 
-   LIGHT ONLY, on purpose. Every relationship here (ink on paper, coloured
-   sticker on cream, white card on green felt) is designed for a light ground.
-   A dark theme would need all of it redesigned rather than inverted.
+   TWO LOOKS: the pier by day and by night. Day is what's in @theme. Night changes
+   the ground, the surfaces and the ink further down. Things with a colour of
+   their own (felt, cards, chips, yellow buttons) are the same in both, so text on
+   those uses `navy` and `card`, which never change, and not `ink` and `paper`.
    ========================================================================== */
 
 @theme {
@@ -39,6 +40,12 @@
   --color-ink: oklch(0.285 0.048 268);
   --color-ink-soft: oklch(0.468 0.038 268);
   --color-ink-faint: oklch(0.610 0.030 268);
+
+  /* The same by day and by night: ink on a yellow button, and the paper of a playing card. */
+  --color-navy: oklch(0.285 0.048 268);
+  --color-card: oklch(0.995 0.005 84);
+  /* Goes over a picture, so the words on it can be read. */
+  --color-veil: oklch(0.985 0.015 84);
 
   /* Coral — the primary. Sunshade stripes, primary buttons, the wordmark. */
   --color-coral: oklch(0.672 0.186 30);
@@ -74,6 +81,36 @@
   --radius-card: 1.125rem;
 }
 
+:root[data-theme="night"] {
+  color-scheme: dark;
+
+  --color-sand: oklch(0.190 0.042 278);
+  --color-sand-deep: oklch(0.165 0.040 278);
+  --color-paper: oklch(0.252 0.050 278);
+  --color-mist: oklch(0.300 0.052 278);
+  --color-line: oklch(0.362 0.054 278);
+  --color-line-strong: oklch(0.500 0.058 278);
+  --color-ink: oklch(0.965 0.012 84);
+  --color-ink-soft: oklch(0.845 0.022 278);
+  --color-ink-faint: oklch(0.715 0.034 278);
+  --color-veil: oklch(0.170 0.055 278);
+
+  --color-coral-wash: oklch(0.315 0.080 26);
+  --color-sea-wash: oklch(0.310 0.062 232);
+  --color-sunshine-wash: oklch(0.325 0.058 76);
+  --color-grass-wash: oklch(0.305 0.058 152);
+  --color-berry-wash: oklch(0.300 0.080 16);
+}
+
+/* The accents are made for buttons with white text. As text on a dark ground they need more light. */
+:root[data-theme="night"] {
+  .text-coral, .text-coral-deep { color: oklch(0.775 0.150 34); }
+  .text-sea, .text-sea-deep { color: oklch(0.795 0.110 220); }
+  .text-grass, .text-grass-deep { color: oklch(0.805 0.155 150); }
+  .text-berry, .text-berry-deep, .text-berry\/80 { color: oklch(0.755 0.150 16); }
+  .text-sunshine-deep { color: oklch(0.850 0.140 82); }
+}
+
 /* ==========================================================================
    Base
    ========================================================================== */
@@ -83,7 +120,7 @@
   scrollbar-width: thin;
 }
 
-html {
+:root {
   color-scheme: light;
 }
 
@@ -98,6 +135,16 @@ body {
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+}
+
+/* The glow of the lamps from above, and of the town behind the water. */
+:root[data-theme="night"] body {
+  background:
+    radial-gradient(ellipse 90% 46% at 50% -14%, oklch(0.42 0.11 300 / 0.55), transparent 68%),
+    radial-gradient(ellipse 60% 40% at 92% 4%, oklch(0.45 0.13 26 / 0.26), transparent 62%),
+    radial-gradient(ellipse 90% 40% at 8% 104%, oklch(0.40 0.09 240 / 0.35), transparent 60%),
+    var(--color-sand);
+  background-attachment: fixed;
 }
 
 /* ==========================================================================
@@ -133,7 +180,7 @@ body {
 /* Display type: the fairground sign. A hard offset shadow rather than a glow —
    painted wood, not neon tube. */
 @utility sign-text {
-  text-shadow: 0 2px 0 color-mix(in oklch, var(--color-ink) 16%, transparent);
+  text-shadow: 0 2px 0 color-mix(in oklch, var(--color-navy) 16%, transparent);
 }
 
 /* The chip-count readout. Tabular figures stop the balance jittering sideways

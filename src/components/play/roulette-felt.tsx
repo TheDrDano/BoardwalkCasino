@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { formatChips } from "@shared/chips.mjs";
@@ -52,7 +52,7 @@ function Chip({ amount, pending }: { amount: number; pending?: boolean }) {
   return (
     <span
       className={cn(
-        "tnum pointer-events-none absolute left-1/2 top-1/2 z-20 flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-dashed border-white bg-sunshine px-0.5 text-[9px] font-black leading-none text-ink shadow-md",
+        "tnum pointer-events-none absolute left-1/2 top-1/2 z-20 flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-dashed border-white bg-sunshine px-0.5 text-[9px] font-black leading-none text-navy shadow-md",
         pending && "opacity-75",
       )}
     >
@@ -60,6 +60,18 @@ function Chip({ amount, pending }: { amount: number; pending?: boolean }) {
     </span>
   );
 }
+
+const NARROW = "(max-width: 639px)";
+const useNarrow = () =>
+  useSyncExternalStore(
+    (listener) => {
+      const query = matchMedia(NARROW);
+      query.addEventListener("change", listener);
+      return () => query.removeEventListener("change", listener);
+    },
+    () => matchMedia(NARROW).matches,
+    () => false,
+  );
 
 export function RouletteFelt({
   bets,
@@ -162,6 +174,65 @@ export function RouletteFelt({
       {chips(spot)}
     </button>
   );
+
+  const narrow = useNarrow();
+  if (narrow) {
+    // Upright, as on a phone in your hand: zero on top and three numbers in a row. The lines
+    // between the numbers are smaller than a fingertip, so there are only the chips that lie on
+    // them already.
+    const across = { left: "20%", right: "20%", bottom: "-8px", height: "12px" };
+    const between = { top: "20%", bottom: "20%", left: "-8px", width: "12px" };
+    const corner = { left: "-9px", bottom: "-9px", width: "14px", height: "14px" };
+    const onLine = (spot: Spot, style: React.CSSProperties) =>
+      amountOn(bets, spot) + amountOn(pending, spot) > 0 ? line(spot, style) : null;
+    return (
+      <div className="mx-auto w-full max-w-[400px] rounded-2xl border-4 border-sunshine-deep bg-table-green p-2 shadow-inner">
+        <div className="mb-1 ml-[88px] h-10">{number(0, "bg-table-green-deep ring-1 ring-white/40")}</div>
+        <div className="flex gap-1">
+          <div className="grid w-10 shrink-0 grid-rows-6 gap-1">
+            {OUTSIDE.map((bet) =>
+              box(
+                { type: bet.type, numbers: [] },
+                bet.label,
+                cn(
+                  "px-0 text-[11px]",
+                  bet.type === "red" && "bg-table-red",
+                  bet.type === "black" && "bg-table-black",
+                ),
+              ),
+            )}
+          </div>
+          <div className="grid w-10 shrink-0 grid-rows-3 gap-1">
+            {["1st 12", "2nd 12", "3rd 12"].map((label, index) =>
+              box({ type: "dozen", numbers: [], index }, label, "text-[11px]"),
+            )}
+          </div>
+          <div className="grid flex-1 grid-cols-3 gap-1">
+            {Array.from({ length: 36 }, (_, index) => {
+              const n = index + 1;
+              const last = n > 33;
+              return (
+                <div key={n} className="relative h-10">
+                  {number(n, RED_NUMBERS.has(n) ? "bg-table-red" : "bg-table-black")}
+                  {n <= 3 ? onLine({ type: "split", numbers: [0, n] }, { ...across, bottom: undefined, top: "-8px" } as React.CSSProperties) : null}
+                  {last ? null : onLine({ type: "split", numbers: [n, n + 3] }, across)}
+                  {n % 3 === 1 ? null : onLine({ type: "split", numbers: [n - 1, n] }, between)}
+                  {n % 3 === 1 || last ? null : onLine({ type: "corner", numbers: [n - 1, n, n + 2, n + 3] }, corner)}
+                  {n % 3 === 1 ? onLine({ type: "street", numbers: [n, n + 1, n + 2] }, between) : null}
+                  {n % 3 === 1 && !last
+                    ? onLine({ type: "sixline", numbers: [n, n + 1, n + 2, n + 3, n + 4, n + 5] }, corner)
+                    : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div className="ml-[88px] mt-1 grid grid-cols-3 gap-1">
+          {[0, 1, 2].map((index) => box({ type: "column", numbers: [], index }, "2:1", "h-9 text-[11px]"))}
+        </div>
+      </div>
+    );
+  }
 
   const V = { top: "20%", bottom: "20%", right: "-9px", width: "14px" }; // line to the right
   const H = { left: "20%", right: "20%", bottom: "-9px", height: "14px" }; // line below

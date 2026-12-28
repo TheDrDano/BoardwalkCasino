@@ -120,6 +120,13 @@
       "when": 1798357200000,
       "tag": "0016_google_sign_in_and_blackjack_bets",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798416000000,
+      "tag": "0017_saved_browsers",
+      "breakpoints": true
     }
   ]
 }

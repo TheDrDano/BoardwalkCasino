@@ -184,7 +184,7 @@ export const CardFace = memo(function CardFace({ card, size = "md" }: { card: nu
       role="img"
       aria-label={cardName(card)}
       className="block h-full w-full"
-      fill={red ? "var(--color-table-red)" : "var(--color-ink)"}
+      fill={red ? "var(--color-table-red)" : "var(--color-navy)"}
     >
       <text
         x={small ? 32 : 16}

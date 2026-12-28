@@ -226,8 +226,8 @@ export function CrashGame({
   return (
     <div className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
-          <Icon name="arrowLeft" size={15} /> Lobby
+        <Link href="/live" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
+          <Icon name="arrowLeft" size={15} /> Live tables
         </Link>
         <Icon name="rocket" size={26} className="text-coral" />
         <h1 className="text-xl font-black text-ink">Crash</h1>
@@ -248,7 +248,7 @@ export function CrashGame({
           />
 
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+            <label className="flex items-center gap-2 text-xs font-bold text-ink-soft">
               <input
                 type="checkbox"
                 checked={autoOn}
@@ -280,7 +280,7 @@ export function CrashGame({
             matters.
           */}
           <div className="space-y-2 rounded-xl border-2 border-line bg-sand/40 p-2.5">
-            <label className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+            <label className="flex items-center justify-between gap-2 text-xs font-bold text-ink-soft">
               Auto-play rounds
               <input
                 inputMode="numeric"
@@ -443,7 +443,7 @@ export function CrashGame({
           {/* --------------------------------------------------- player list */}
           <Panel className="p-0">
             <div className="flex items-center justify-between border-b border-line/60 px-4 py-2.5">
-              <h2 className="text-xs font-black uppercase tracking-wider text-ink-faint">
+              <h2 className="text-xs font-black text-ink-soft">
                 This round · {players.length}
               </h2>
               <span className="text-xs font-bold text-sunshine-deep">

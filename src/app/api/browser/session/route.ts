@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { routerAuthorised } from "@/app/api/browser/_auth";
 import { db } from "@/db";
-import { browserResets, browserSessions, users } from "@/db/schema";
+import { browserSessions, users } from "@/db/schema";
 import { BROWSERS_PAUSED, getFlag } from "@/server/settings";
 import { debit, InsufficientFunds } from "@/server/wallet";
 import { IDLE_CLOSE_MS, TOKENS_PER_MINUTE } from "@shared/browser-policy.mjs";
@@ -88,14 +88,6 @@ export async function POST(request: Request) {
       .set({ revokedAt: bannedAt })
       .where(eq(browserSessions.id, session.id));
 
-    await db
-      .insert(browserResets)
-      .values({ member: session.member, reason: "banned", action: "close" })
-      .onConflictDoUpdate({
-        target: browserResets.member,
-        set: { requestedAt: bannedAt, reason: "banned", action: "close" },
-      });
-
     return NextResponse.json({ error: "banned" }, { status: 403 });
   }
 
@@ -120,16 +112,6 @@ export async function POST(request: Request) {
       .update(browserSessions)
       .set({ revokedAt: closedAt })
       .where(eq(browserSessions.id, session.id));
-
-    await db
-      .insert(browserResets)
-      // 'close', so an abandoned browser stops costing the host as well as the
-      // player. It comes back up when somebody is assigned it.
-      .values({ member: session.member, reason: "idle", action: "close" })
-      .onConflictDoUpdate({
-        target: browserResets.member,
-        set: { requestedAt: closedAt, reason: "idle", action: "close" },
-      });
 
     return NextResponse.json({ error: "idle" }, { status: 410 });
   }
@@ -186,16 +168,6 @@ export async function POST(request: Request) {
           .update(browserSessions)
           .set({ revokedAt: now })
           .where(eq(browserSessions.id, session.id));
-
-        // Running out of tokens ends the session, so it leaves nothing behind
-        // either — the same guarantee as closing it deliberately.
-        await db
-          .insert(browserResets)
-          .values({ member: session.member, reason: "out of tokens", action: "close" })
-          .onConflictDoUpdate({
-            target: browserResets.member,
-            set: { requestedAt: now, reason: "out of tokens", action: "close" },
-          });
 
         return NextResponse.json({ error: "out of tokens" }, { status: 402 });
       }

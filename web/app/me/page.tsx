@@ -5,5 +5,5 @@ import { Profile } from "@/components/profile";
 export const metadata: Metadata = { title: "Your account" };
 
 export default function ProfilePage() {
-  return <Profile />;
+  return <Profile tab="overview" />;
 }

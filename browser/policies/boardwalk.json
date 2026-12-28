@@ -27,7 +27,7 @@
     "passwords included. That is a different thing from logging searches."
   ],
   "DefaultSearchProviderEnabled": true,
-  "DefaultSearchProviderName": "BIG Studio Search (Google)",
+  "DefaultSearchProviderName": "Boardwalk Search (Google)",
   "DefaultSearchProviderSearchURL": "http://search.boardwalk/?q={searchTerms}",
   "DefaultSearchProviderKeyword": "boardwalk",
   "_comment_safesearch": [
@@ -44,6 +44,7 @@
     "chrome://flags",
     "chrome://policy",
     "*://localhost",
+    "*://agent.boardwalk",
     "*://127.0.0.1",
     "*://[::1]",
     "*://10.0.0.0/8",
@@ -86,17 +87,13 @@
   "VideoCaptureAllowed": false,
   "PrintingEnabled": false,
   "_comment_startup": [
-    "EVERY BROWSER OPENS THE HOUSE RULES.",
-    "",
-    "This is the one moment where telling somebody the rules actually works, so",
-    "it is the startup page, the home button and the new-tab page. http, not",
-    "https, because the proxy answers this hostname itself rather than letting",
-    "the request leave the cage -- see SITE_HOST in browser/proxy.mjs."
+    "A saved browser comes back with the tabs it had: 1 means 'continue where you",
+    "left off'. A new one has nothing to continue, so it opens the new-tab page,",
+    "and that's the house rules, as is the home button. http, not https, because",
+    "the proxy answers this hostname itself rather than letting the request leave",
+    "the cage -- see SITE_HOST in browser/proxy.mjs."
   ],
-  "RestoreOnStartup": 4,
-  "RestoreOnStartupURLs": [
-    "http://b-casino.otmstudio.xyz/rules"
-  ],
+  "RestoreOnStartup": 1,
   "HomepageLocation": "http://b-casino.otmstudio.xyz/rules",
   "HomepageIsNewTabPage": false,
   "NewTabPageLocation": "http://b-casino.otmstudio.xyz/rules",

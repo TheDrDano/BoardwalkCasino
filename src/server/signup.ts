@@ -17,7 +17,7 @@ import {
   USERNAME_PATTERN,
 } from "@/server/auth";
 import { emailBlocked, normaliseEmail } from "@/server/email-block";
-import { send, signupCodeEmail } from "@/server/mail";
+import { mailConfigured, send, signupCodeEmail } from "@/server/mail";
 
 /**
  * Signing up, in two steps, with no account in between.
@@ -126,7 +126,11 @@ export async function startSignup(formData: FormData): Promise<SignupState> {
     .returning({ id: pendingSignups.id });
 
   const message = signupCodeEmail(code, username);
-  await send(email, message.subject, message.text, message.html);
+  const sent = await send(email, message.subject, message.text, message.html);
+  // Without email set up, the code is in the log, and that's how you try this at home.
+  if (!sent.delivered && mailConfigured()) {
+    return { error: "We couldn't send you a code just now. Nothing was made. Try again later." };
+  }
 
   const jar = await cookies();
   jar.set(PENDING_COOKIE, pending.id, {

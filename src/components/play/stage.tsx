@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { motion } from "@/lib/motion";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 /**
@@ -53,6 +54,7 @@ export type Paint = (ctx: CanvasRenderingContext2D, width: number, height: numbe
 
 /** A canvas as large as its box, and sharp on every screen. Call `repaint` to draw. */
 export function useStage(paint: Paint) {
+  useTheme(); // Its colours come from the page, so it's drawn again when those change.
   const canvas = useRef<HTMLCanvasElement>(null);
   const latest = useRef(paint);
   latest.current = paint;

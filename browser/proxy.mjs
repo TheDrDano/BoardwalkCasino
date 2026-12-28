@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { connect as tcpConnect } from "node:net";
 import { lookup as dnsLookup } from "node:dns";
 import { connect as tlsConnect, rootCertificates } from "node:tls";
@@ -142,14 +142,75 @@ setInterval(() => void flush(), 5_000).unref?.();
 const SEARCH_HOST = "search.boardwalk";
 
 /**
- * Where a browser asks whether it should wipe itself.
- *
- * Another name that resolves nowhere, answered here and forwarded to the app —
- * the same trick as the search box. The agent inside a container can reach
- * nothing but this proxy, so this is the only channel through which the app can
- * tell a browser anything at all.
+ * Where the agent in a browser's container talks to the app: whose browser it should be, and to
+ * bring one or get one. Another name that resolves nowhere, answered here and passed on, because
+ * a container can reach nothing but this proxy.
  */
-const RESET_HOST = "reset.boardwalk";
+const AGENT_HOST = "agent.boardwalk";
+const AGENT_PATHS = {
+  "POST /poll": "/api/browser/agent",
+  "GET /saved": "/api/browser/saved",
+  "PUT /saved": "/api/browser/saved",
+};
+
+/**
+ * The container comes from the SOCKET and never from the request, so one browser can't ask for
+ * what belongs to another. And a page can't ask at all: Chromium goes through this proxy too, but
+ * a page can't send the header without permission from here, which nothing gives.
+ */
+function passOnAgent(req, res, url) {
+  const to = AGENT_PATHS[`${req.method} ${url.pathname}`];
+  const member = memberFor(req.socket);
+  if (!to || !member || !LOG_URL || req.headers["x-boardwalk-agent"] !== "1") {
+    req.resume();
+    res.writeHead(404).end();
+    return;
+  }
+
+  const session = String(req.headers["x-browser-session"] ?? "");
+  const poll = to.endsWith("/agent") ? JSON.stringify({ member, held: session }) : null;
+  const up = httpRequest(
+    new URL(to, LOG_URL),
+    {
+      method: req.method,
+      timeout: 60_000,
+      headers: {
+        "x-browser-token": LOG_TOKEN,
+        "x-browser-member": member,
+        "x-browser-session": session,
+        ...(poll
+          ? { "content-type": "application/json", "content-length": Buffer.byteLength(poll) }
+          : req.headers["content-length"]
+            ? { "content-length": req.headers["content-length"] }
+            : {}),
+      },
+    },
+    (answer) => {
+      const length = answer.headers["content-length"];
+      res.writeHead(answer.statusCode ?? 502, {
+        "cache-control": "no-store",
+        ...(length ? { "content-length": length } : {}),
+      });
+      // If it breaks off, this has to break off too, or half a browser looks like a whole one.
+      answer.on("aborted", () => res.destroy());
+      answer.on("error", () => res.destroy());
+      answer.pipe(res);
+    },
+  );
+  up.on("timeout", () => up.destroy(new Error("no answer")));
+  up.on("error", (error) => {
+    if (res.headersSent) return res.destroy();
+    console.error("[proxy] the app doesn't answer an agent:", error.message);
+    res.writeHead(502).end();
+  });
+  res.on("close", () => up.destroy());
+  if (poll) {
+    req.resume();
+    up.end(poll);
+  } else {
+    req.pipe(up);
+  }
+}
 
 /**
  * The service's own hostname, answered locally rather than fetched.
@@ -190,7 +251,7 @@ const SEARCH_ENGINE = searchEngineUrl;
  * request is attributed to a browser. Resolving it once at boot was wrong: the
  * moment a browser container is recreated it comes back on a different address,
  * every request from it stops being attributable, and both the watchdog and the
- * wipe agent silently go quiet — no error, just nothing happening.
+ * agent silently go quiet — no error, just nothing happening.
  *
  * So it refreshes on a timer, and immediately when an unrecognised address
  * turns up, which is the exact signal that something moved.
@@ -404,34 +465,8 @@ server.on("request", (req, res) => {
     return;
   }
 
-  // "Should I wipe my profile?" Relayed to the app, which owns the queue.
-  if (url.hostname === RESET_HOST) {
-    const member = memberFor(req.socket);
-
-    if (!member || !LOG_URL) {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ reset: false }));
-      return;
-    }
-
-    // The member comes from the SOCKET, not from the request body: a browser
-    // cannot ask us to wipe a different browser.
-    fetch(LOG_URL.replace(/\/log$/, "/reset"), {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(LOG_TOKEN ? { "x-browser-token": LOG_TOKEN } : {}),
-      },
-      body: JSON.stringify({ member }),
-      signal: AbortSignal.timeout(8_000),
-    })
-      .then((response) => (response.ok ? response.json() : { reset: false }))
-      .catch(() => ({ reset: false }))
-      .then((answer) => {
-        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-        res.end(JSON.stringify(answer));
-      });
-
+  if (url.hostname === AGENT_HOST) {
+    passOnAgent(req, res, url);
     return;
   }
 
@@ -566,7 +601,7 @@ function rootIssuerOf(certificate) {
 
 /**
  * The CA file every browser installs into its own trust store at startup, and
- * again after every profile wipe. See browser/trust-ca.sh.
+ * again every time it's emptied. See browser/trust-ca.sh.
  */
 const BROWSER_CA_PATH = process.env.BROWSER_CA_PATH ?? "/certs/interception-ca.crt";
 

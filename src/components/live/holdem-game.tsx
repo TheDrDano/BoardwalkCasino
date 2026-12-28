@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 
 import { useChannel, useRealtime, useWaitingText, type Message } from "@/components/realtime-provider";
 import { PokerFelt } from "@/components/live/poker-felt";
-import { JoinNotice, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
+import { JoinNotice, TableCard, TimeBar, useCountdown, useUnlocked } from "@/components/live/live-ui";
+import { Page, PageHero } from "@/components/page";
 import { Fit, type Size } from "@/components/play/fit";
 import { TableChat } from "@/components/live/table-chat";
 import { Badge, Button, Chips, Panel } from "@/components/ui";
@@ -194,36 +195,26 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
 
   if (!tableId) {
     return (
-      <div className="mx-auto max-w-6xl px-3 py-6 sm:px-5">
-        <div className="mb-5 flex flex-wrap items-center gap-3">
-          <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-ink-faint hover:text-ink">
-            <Icon name="arrowLeft" size={15} /> Lobby
-          </Link>
-          <Icon name="club" size={26} className="text-coral" />
-          <h1 className="text-xl font-black text-ink">Texas Hold&apos;em</h1>
-          <Badge tone="berry">Live</Badge>
-        </div>
-
+      <Page>
+        <PageHero
+          title={<>Texas Hold&apos;em</>}
+          lead="No-limit, against other players. The house takes 3% of pots that see a flop, up to a maximum, and nothing else."
+        />
         <JoinNotice feature="liveTables" what="Poker" />
 
-        <p className="mb-4 text-sm text-ink-soft">
-          No-limit, against other players. The house takes a capped 3% of pots that see a flop, and
-          nothing else.
-        </p>
-
         {error ? (
-          <p role="alert" className="mb-4 rounded-lg border border-berry/40 bg-berry/10 px-3 py-2 text-sm font-bold text-berry">
+          <p role="alert" className="rounded-xl border-2 border-berry/40 bg-berry-wash px-4 py-3 text-sm font-bold text-berry-deep">
             {error}
           </p>
         ) : null}
 
         {/* --------------------------------------------------- open a table */}
-        <Panel className="mb-4">
+        <Panel className="p-5">
           {!creating ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-black text-ink">Open your own table</h2>
-                <p className="text-xs text-ink-faint">
+                <h2 className="text-lg font-black text-ink">Open your own table</h2>
+                <p className="text-sm text-ink-soft">
                   Pick the blinds and the seat count. Anyone can join it.
                 </p>
               </div>
@@ -247,7 +238,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+                  <span className="mb-1 block text-xs font-bold text-ink-soft">
                     Table name
                   </span>
                   <input
@@ -260,7 +251,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
                 </label>
 
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+                  <span className="mb-1 block text-xs font-bold text-ink-soft">
                     Big blind (tokens)
                   </span>
                   <input
@@ -275,7 +266,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
                 </label>
 
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+                  <span className="mb-1 block text-xs font-bold text-ink-soft">
                     Seats
                   </span>
                   <select
@@ -292,7 +283,7 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
                 </label>
 
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+                  <span className="mb-1 block text-xs font-bold text-ink-soft">
                     Max buy-in: {form.buyInBb} big blinds
                   </span>
                   <input
@@ -335,52 +326,46 @@ export function HoldemGame({ signedIn }: { signedIn: boolean }) {
           )}
         </Panel>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {tables.length === 0 ? (
-            <Panel className="sm:col-span-2 text-center text-sm text-ink-faint">
+            <Panel className="col-span-full py-10 text-center text-sm text-ink-soft">
               {status === "open" ? "No tables running." : waiting}
             </Panel>
           ) : (
             tables.map((table) => (
-              <button
+              <TableCard
                 key={table.id}
-                type="button"
-                onClick={() => setTableId(table.id)}
-                className="panel p-4 text-left transition-all hover:-translate-y-0.5 hover:border-line-strong"
+                name={table.name}
+                seated={table.seated}
+                seats={table.maxSeats}
+                onOpen={() => setTableId(table.id)}
+                tag={
+                  table.createdBy === me?.id ? (
+                    <Badge tone="coral">Yours</Badge>
+                  ) : table.ephemeral ? (
+                    <Badge tone="sea">Player&apos;s</Badge>
+                  ) : (
+                    <Badge tone="sunshine">House</Badge>
+                  )
+                }
               >
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="min-w-0 truncate text-base font-black text-ink">{table.name}</h2>
-                  <span className="flex shrink-0 gap-1">
-                    {table.createdBy === me?.id ? (
-                      <Badge tone="coral">yours</Badge>
-                    ) : table.ephemeral ? (
-                      <Badge tone="neutral">player</Badge>
-                    ) : (
-                      <Badge tone="sunshine">house</Badge>
-                    )}
-                    <Badge tone={table.seated > 0 ? "grass" : "neutral"}>
-                      {table.seated}/{table.maxSeats}
-                    </Badge>
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-ink-faint">
-                  Blinds <Chips credits={table.smallBlind} /> / <Chips credits={table.bigBlind} />
-                </p>
-                <p className="text-xs text-ink-faint">
-                  Buy-in <Chips credits={table.minBuyIn} /> to <Chips credits={table.maxBuyIn} />
-                </p>
-              </button>
+                <span className="block">
+                  Blinds <Chips credits={table.smallBlind} /> and <Chips credits={table.bigBlind} />
+                </span>
+                <span className="block">
+                  Buy in for <Chips credits={table.minBuyIn} /> to <Chips credits={table.maxBuyIn} />
+                </span>
+              </TableCard>
             ))
           )}
         </div>
 
-        <p className="mt-4 text-[11px] leading-relaxed text-ink-faint">
-          Player tables close once they have sat empty for ten minutes, and anyone still seated gets
-          their stack back. Blinds on them are capped below the house games on purpose: poker is the
-          one place tokens move between players rather than against the house, and a private
-          high-stakes table is the obvious tool for shifting a balance between two accounts.
+        <p className="max-w-3xl text-sm leading-relaxed text-ink-soft">
+          A player&apos;s table closes when it has been empty for ten minutes, and everyone gets their stack
+          back. Its blinds are lower than at the house tables on purpose, so nobody can use a private table
+          to move tokens between two accounts.
         </p>
-      </div>
+      </Page>
     );
   }
 

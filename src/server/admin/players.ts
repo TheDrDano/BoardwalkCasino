@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { operatorAction, record, Refused, target, targetBelow, text } from "@/server/admin/action";
+import { clearSavedBrowser } from "@/server/saved-browsers";
 import { closeBrowsersOf } from "@/server/admin/close-browsers";
 import { deleteAvatar } from "@/server/avatars";
 import { blockEmail } from "@/server/email-block";
@@ -80,7 +81,7 @@ export const setBrowserBan = operatorAction("admin", async (actor, form) => {
     .update(users)
     .set({ browserBanned: banned, browserBanReason: banned ? reason : null })
     .where(eq(users.id, player.id));
-  if (banned) await closeBrowsersOf(player.id, "browser ban");
+  if (banned) await closeBrowsersOf(player.id);
   await record(actor, banned ? "browser.ban" : "browser.unban", { type: "user", id: player.id }, { reason });
 
   return `${player.displayName} ${banned ? "can't rent a browser anymore" : "can rent browsers again"}.`;
@@ -103,7 +104,7 @@ export const setBanned = operatorAction("admin", async (actor, form) => {
     .set({ banned, banReason: banned ? reason || "Suspended by an operator" : null })
     .where(eq(users.id, player.id));
 
-  if (banned) await closeBrowsersOf(player.id, "banned");
+  if (banned) await closeBrowsersOf(player.id);
   if (block) await blockEmail(player.email!, reason || "account banned", actor.id);
 
   await record(
@@ -198,7 +199,7 @@ export const deleteUser = operatorAction("owner", async (actor, form) => {
   `);
   if (live > 0) throw new Refused("They're in a live game right now. Try again when it's over.");
 
-  await closeBrowsersOf(player.id, "account deleted");
+  await closeBrowsersOf(player.id);
   // Before the delete, and with the name in it, so the log still says who it was.
   await record(actor, "account.delete", { type: "user", id: player.id }, {
     username: player.displayName,
@@ -209,6 +210,7 @@ export const deleteUser = operatorAction("owner", async (actor, form) => {
   });
   await db.delete(users).where(eq(users.id, player.id));
   await deleteAvatar(player.avatarKey);
+  await clearSavedBrowser(player.id);
 
   return `${player.displayName} is deleted.`;
 });

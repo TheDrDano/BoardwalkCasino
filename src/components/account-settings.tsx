@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 
 import { GoogleMark } from "@/components/icons";
 import type { ProfileUser } from "@/components/profile";
+import { Pill } from "@/components/page";
 import { useSession } from "@/components/session";
 import { Avatar, Button, Panel } from "@/components/ui";
 import {
@@ -16,6 +17,8 @@ import {
   disconnectGoogle,
   type FormState,
 } from "@/lib/actions";
+import { MOTION_LABELS, MOTIONS, setMotion, useMotion } from "@/lib/motion";
+import { setTheme, useTheme } from "@/lib/theme";
 
 /**
  * Self-service account settings.
@@ -71,14 +74,10 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
   const [googleState, googleAction] = useSaved(disconnectGoogle, onChange);
 
   return (
-    <Panel className="space-y-5">
-      <h2 className="text-sm font-black uppercase tracking-wider text-ink-faint">Account</h2>
-
+    <div className="gap-5 md:columns-2 xl:columns-3 [&>*]:mb-5 [&>*]:break-inside-avoid">
       {/* --------------------------------------------------------- avatar */}
-      <form action={avatarAction} className="space-y-2">
-        <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-          Profile picture
-        </span>
+      <form action={avatarAction} className="panel space-y-3 p-5">
+        <h2 className="text-lg font-black text-ink">Profile picture</h2>
 
         <div className="flex items-center gap-3">
           <Avatar name={username} hue={avatarHue} avatarKey={avatarKey} size={56} />
@@ -109,18 +108,16 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
           </div>
         </div>
 
-        <p className="text-[11px] text-ink-faint">
+        <p className="text-xs leading-relaxed text-ink-soft">
           PNG, JPEG, GIF or WebP, up to 2 MB.
         </p>
         <Result state={avatarState} />
       </form>
 
       {/* ------------------------------------------------------- username */}
-      <form action={nameAction} className="space-y-2 border-t-2 border-line pt-4">
+      <form action={nameAction} className="panel space-y-3 p-5">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-            Username
-          </span>
+          <span className="mb-3 block text-lg font-black text-ink">Username</span>
           <div className="flex gap-2">
             <input
               name="username"
@@ -135,7 +132,7 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
         </label>
         {/* Names sit next to messages in chat and at every poker seat, so free
             instant renaming is an impersonation tool. */}
-        <p className="text-[11px] text-ink-faint">
+        <p className="text-xs leading-relaxed text-ink-soft">
           3–20 characters: lowercase letters, numbers and underscore. You can change it once every
           30 days.
         </p>
@@ -143,11 +140,9 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
       </form>
 
       {/* ---------------------------------------------------------- email */}
-      <form action={emailAction} className="space-y-2 border-t-2 border-line pt-4">
+      <form action={emailAction} className="panel space-y-3 p-5">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-            Email
-          </span>
+          <span className="mb-3 block text-lg font-black text-ink">Email</span>
           <div className="flex gap-2">
             <input
               name="email"
@@ -159,17 +154,15 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
             <Submit label="Save" />
           </div>
         </label>
-        <p className="text-[11px] text-ink-faint">
+        <p className="text-xs leading-relaxed text-ink-soft">
           You can sign in with your username or your email.
         </p>
         <Result state={emailState} />
       </form>
 
       {/* ------------------------------------------------------- password */}
-      <form action={passwordAction} className="space-y-2 border-t-2 border-line pt-4">
-        <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-          Password
-        </span>
+      <form action={passwordAction} className="panel space-y-3 p-5">
+        <h2 className="text-lg font-black text-ink">Password</h2>
         {user.hasPassword ? (
           <input
             name="current"
@@ -192,7 +185,7 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
           />
           <Submit label={user.hasPassword ? "Update" : "Set"} />
         </div>
-        <p className="text-[11px] text-ink-faint">
+        <p className="text-xs leading-relaxed text-ink-soft">
           {user.hasPassword
             ? "Your other devices stay signed in."
             : "You sign in with Google now. With a password you can also use your username."}
@@ -202,10 +195,8 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
 
       {/* --------------------------------------------------------- google */}
       {google || user.hasGoogle ? (
-        <div className="space-y-2 border-t-2 border-line pt-4">
-          <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-            Google
-          </span>
+        <div className="panel space-y-3 p-5">
+          <h2 className="text-lg font-black text-ink">Google</h2>
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 text-sm font-bold text-ink">
               <GoogleMark size={16} />
@@ -227,6 +218,36 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
           <Result state={googleState} />
         </div>
       ) : null}
+      <LookSettings />
+      <DeleteAccount username={username} hasPassword={user.hasPassword} />
+    </div>
+  );
+}
+
+/** Of this device, and not of the account. */
+function LookSettings() {
+  const theme = useTheme();
+  const motion = useMotion();
+  return (
+    <Panel className="space-y-3 p-5">
+      <h2 className="text-lg font-black text-ink">Look</h2>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Day or night">
+        <Pill current={theme === "day"} onClick={() => setTheme("day")}>
+          Day
+        </Pill>
+        <Pill current={theme === "night"} onClick={() => setTheme("night")}>
+          Night
+        </Pill>
+      </div>
+      <p className="pt-1 text-sm font-bold text-ink">Animations</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Animations">
+        {MOTIONS.map((one) => (
+          <Pill key={one} current={motion === one} onClick={() => setMotion(one)}>
+            {MOTION_LABELS[one]}
+          </Pill>
+        ))}
+      </div>
+      <p className="text-xs leading-relaxed text-ink-soft">Only for this device.</p>
     </Panel>
   );
 }
@@ -234,12 +255,12 @@ export function AccountSettings({ user, onChange }: { user: ProfileUser; onChang
 /**
  * Account deletion.
  *
- * Its own panel, below everything else, collapsed by default. The rest of this
+ * Its own panel, the last one, collapsed by default. The rest of this
  * page is a list of small reversible edits; putting an irreversible one in the
  * same stack of forms — one more input, one more "Update" — is how it gets
  * pressed by someone who meant to change their password.
  */
-export function DeleteAccount({
+function DeleteAccount({
   username,
   hasPassword,
 }: {
@@ -255,14 +276,14 @@ export function DeleteAccount({
   }, [state.ok]);
 
   return (
-    <Panel className="space-y-3 border-berry/40">
-      <h2 className="text-sm font-black uppercase tracking-wider text-berry">Delete account</h2>
+    <Panel className="space-y-3 border-berry/40 p-5">
+      <h2 className="text-lg font-black text-berry-deep">Delete account</h2>
 
       {!open ? (
         <>
           <p className="text-xs leading-relaxed text-ink-soft">
             Removes your account and everything attached to it — balance, bet history, chat
-            messages and profile picture. It cannot be undone, and the name becomes available for
+            messages, profile picture and saved browser. It cannot be undone, and the name becomes available for
             someone else to take.
           </p>
           <Button type="button" variant="ghost" onClick={() => setOpen(true)} className="text-xs">

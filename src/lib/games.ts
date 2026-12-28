@@ -272,3 +272,10 @@ export const CATEGORY_LABELS: Record<GameCategory, string> = {
 export function gameHref(game: GameMeta): string {
   return game.kind === "live" ? `/live/${game.key}` : `/play/${game.key}`;
 }
+
+/** "up to 5,000,000×" */
+export function maxWinLabel({ maxWin }: GameMeta): string {
+  if (maxWin === "unbounded") return "no limit";
+  const times = /^(\d+)x$/.exec(maxWin);
+  return `up to ${times ? `${Number(times[1]).toLocaleString("en-US")}×` : maxWin}`;
+}

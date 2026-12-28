@@ -29,7 +29,7 @@ export default function PageError({ error }: { error: Error }) {
   return (
     <div className="mx-auto max-w-md px-4 py-20">
       <Panel className="p-7 text-center">
-        <h1 className="sign-text text-2xl font-black text-coral">This page broke</h1>
+        <h1 className="text-2xl font-black text-ink">This page broke</h1>
         <p className="mt-2 text-sm text-ink-soft">
           Your tokens are safe, and a round you had open is still there.
         </p>

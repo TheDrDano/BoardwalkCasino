@@ -70,7 +70,7 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
       const text = `${pays}×`;
       const size = Math.min(unit * 0.36, (slotWidth * 1.55) / text.length);
       ctx.font = `900 ${size}px ${getComputedStyle(ctx.canvas).fontFamily}`;
-      ctx.fillStyle = !hit && (pays < 1 || pays >= 10) ? "white" : color("ink");
+      ctx.fillStyle = !hit && (pays < 1 || pays >= 10) ? "white" : color("navy");
       ctx.fillText(text, x(slotX(rows, slot)), top + press + (unit * SLOT_HEIGHT) / 2);
     });
 
@@ -158,7 +158,7 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
     <div className="flex min-h-[520px] flex-1 flex-col gap-4">
       <Stage
         canvas={canvas}
-        className="min-h-[340px] rounded-3xl border-[6px] border-sea bg-linear-to-b from-sea-deep to-ink shadow-lg"
+        className="min-h-[340px] rounded-3xl border-[6px] border-sea bg-linear-to-b from-sea-deep to-navy shadow-lg"
       />
 
       <div className="grid items-end gap-4 sm:grid-cols-2">
@@ -182,7 +182,7 @@ export function PlinkoBoard({ result, input, setInput, busy }: BoardProps) {
         </div>
 
         <label className="block">
-          <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-ink-faint">
+          <span className="mb-1.5 block text-xs font-bold text-ink-soft">
             Rows: <span className="tnum text-ink">{rows}</span>
           </span>
           <input

@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { deleteAvatar, storeAvatar } from "@/server/avatars";
+import { clearSavedBrowser } from "@/server/saved-browsers";
 import { emailBlocked } from "@/server/email-block";
 import { limitPasswordCheck } from "@/server/limits";
 import { auditLog, users } from "@/db/schema";
@@ -346,6 +347,7 @@ export async function deleteAccount(formData: FormData): Promise<AccountState> {
   // After the row, so a failed delete does not leave a live account with a
   // missing profile picture.
   await deleteAvatar(user.avatarKey);
+  await clearSavedBrowser(user.id);
 
   await destroySession();
 

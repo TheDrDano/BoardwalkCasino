@@ -33,7 +33,7 @@ import { MAKER } from "../shared/maker.mjs";
 const CASINO = (process.env.CASINO_APP_URL ?? "https://casino.otmstudio.xyz").replace(/\/+$/, "");
 
 /**
- * BIG Studio's mark: a low sun over three boards of the pier.
+ * The casino's mark: a low sun over three boards of the pier.
  *
  * The same drawing as the casino's favicon, kept here as a string rather than
  * read from the app's public directory — this container has no access to it,
@@ -133,7 +133,7 @@ const STYLE = `
   .sea   .glyph{border-color:#bcd9df;background:#eef7f9;color:#2f7d8c}
 `;
 
-function shell(title, body, { bare = false } = {}) {
+function shell(title, body, { bare = false, reload = 0 } = {}) {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -142,6 +142,7 @@ function shell(title, body, { bare = false } = {}) {
 <link rel="icon" href="${FAVICON}">
 <link rel="apple-touch-icon" href="${FAVICON}">
 <meta name="theme-color" content="#1b2340">
+${reload ? `<meta http-equiv="refresh" content="${reload}">` : ""}
 <title>${title}</title>
 <style>${STYLE}</style>
 <script>${SECURE_CANARY}</script>
@@ -149,7 +150,7 @@ function shell(title, body, { bare = false } = {}) {
     bare
       ? body
       : `<div class="wrap">
-<header><a class="mark" href="/">${MARK_SVG} BIG Studio Browser</a></header>
+<header><a class="mark" href="/">${MARK_SVG} Boardwalk Browser</a></header>
 ${body}
 <footer>A <a href="${MAKER.url}">${MAKER.name}</a> project &middot; play-money arcade &middot;
 <a href="/rules">House rules</a></footer>
@@ -200,7 +201,7 @@ const GLYPHS = {
  * for "this is normal and expected", rose for "you did something we stopped",
  * sea for "this is on us".
  */
-function statusPage({ title, glyph, tone, heading, lines, action, meta }) {
+function statusPage({ title, glyph, tone, heading, lines, action, meta, reload }) {
   const body = `<div class="status"><div class="panel ${tone}">
   <div class="glyph">${GLYPHS[glyph]}</div>
   <h1>${heading}</h1>
@@ -209,13 +210,13 @@ function statusPage({ title, glyph, tone, heading, lines, action, meta }) {
   ${meta ? `<p class="meta">${meta}</p>` : ""}
 </div></div>`;
 
-  return shell(title, body, { bare: true });
+  return shell(title, body, { bare: true, reload });
 }
 
 /** The link is expired, revoked, or simply wrong. */
 export function endedPage() {
   return statusPage({
-    title: "Session ended — BIG Studio Browser",
+    title: "Session ended — Boardwalk Browser",
     glyph: "clock",
     tone: "amber",
     heading: "This session has ended",
@@ -234,7 +235,7 @@ export function endedPage() {
 /** The meter ran out mid-session. */
 export function brokePage() {
   return statusPage({
-    title: "Out of tokens — BIG Studio Browser",
+    title: "Out of tokens — Boardwalk Browser",
     glyph: "coin",
     tone: "amber",
     heading: "You ran out of tokens",
@@ -253,7 +254,7 @@ export function brokePage() {
 /** Too many wrong keys against one slot. */
 export function throttledPage() {
   return statusPage({
-    title: "Too many attempts — BIG Studio Browser",
+    title: "Too many attempts — Boardwalk Browser",
     glyph: "shield",
     tone: "rose",
     heading: "Too many attempts",
@@ -271,25 +272,24 @@ export function throttledPage() {
 /** The pool member behind a valid session is not answering. */
 export function offlinePage() {
   return statusPage({
-    title: "Browser unavailable — BIG Studio Browser",
+    title: "Browser unavailable — Boardwalk Browser",
     glyph: "plug",
     tone: "sea",
-    heading: "That browser is not answering",
+    reload: 4,
+    heading: "Your browser is starting",
     lines: [
-      "Your session is valid, but the browser behind it is not responding right now. This is " +
-        "almost always a restart on our side rather than anything you did.",
-      "Give it a moment and reload. If it keeps happening, opening a new session will place you " +
-        "on a fresh one.",
+      "It is not answering yet. This page tries again by itself every few seconds.",
+      "If this takes longer than a minute, close it on the casino's Browser page and open it again.",
     ],
-    action: { href: `${CASINO}/browser`, label: "Open a new session" },
-    meta: "Your history and logins are stored separately and are not affected.",
+    action: { href: `${CASINO}/browser`, label: "To the Browser page" },
+    meta: "What was saved of your browser is not affected.",
   });
 }
 
 /** This account may not use the browsers. */
 export function bannedPage() {
   return statusPage({
-    title: "Not available — BIG Studio Browser",
+    title: "Not available — Boardwalk Browser",
     glyph: "shield",
     tone: "rose",
     heading: "The browsers are not available to you",
@@ -305,7 +305,7 @@ export function bannedPage() {
 /** The whole feature has been switched off by an operator. */
 export function pausedPage() {
   return statusPage({
-    title: "Browsers are off — BIG Studio Browser",
+    title: "Browsers are off — Boardwalk Browser",
     glyph: "plug",
     tone: "sea",
     heading: "Browsers are switched off",
@@ -321,7 +321,7 @@ export function pausedPage() {
 /** An address that is not a session at all. */
 export function notFoundPage() {
   return statusPage({
-    title: "Not found — BIG Studio Browser",
+    title: "Not found — Boardwalk Browser",
     glyph: "question",
     tone: "sea",
     heading: "Nothing here",
@@ -340,7 +340,7 @@ export function blockedSearchPage(term, reason) {
     .replace(/[<>&"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
   return statusPage({
-    title: "Search blocked — BIG Studio Browser",
+    title: "Search blocked — Boardwalk Browser",
     glyph: "shield",
     tone: "rose",
     heading: "That search is blocked",
@@ -421,9 +421,9 @@ export function rulesPage() {
     {
       title: "This browser remembers",
       body:
-        "It is yours and it keeps its history, cookies and logins between sessions. Anything you " +
-        "sign into stays signed in. Do not sign into anything you would mind an operator being " +
-        "able to reach.",
+        "Your logins, history, bookmarks and tabs are saved when it closes and are back the next " +
+        "time, for 30 days. They are encrypted, but they are on the casino's server, so do not " +
+        "sign into your bank. On the casino's Browser page you can turn this off or clear it.",
     },
     {
       title: "It cannot reach anything local",
@@ -451,7 +451,7 @@ export function rulesPage() {
     .join("\n");
 
   return shell(
-    "House rules — BIG Studio Browser",
+    "House rules — Boardwalk Browser",
     `<h1>House rules</h1>
 <p class="lede">This browser runs on the boardwalk's machine, not yours. That is the whole
 appeal and it is also why there are rules. They are short, and they are all true.</p>
@@ -471,9 +471,9 @@ ${list}`,
  */
 export function marketingPage() {
   return shell(
-    "BIG Studio Browser",
+    "Boardwalk Browser",
     `<h1>A browser that isn't on your computer.</h1>
-<p class="lede">BIG Studio Browser is a real Chromium running on the arcade's own machine.
+<p class="lede">Boardwalk Browser is a real Chromium running on the arcade's own machine.
 You drive it from any device, through this page. Nothing is installed, nothing is
 downloaded, and when the session ends it was never on your hardware at all.</p>
 
@@ -483,7 +483,7 @@ downloaded, and when the session ends it was never on your hardware at all.</p>
 <div class="cards">
   <div class="card"><h3>Yours alone</h3>
     <p>Each player gets their own browser at their own private address, with its own history
-    and logins. Nobody shares a screen or a cursor.</p></div>
+    and logins, and it comes back the way you left it.</p></div>
   <div class="card"><h3>Paid by the minute</h3>
     <p>Rented in the same tokens you gamble with. The meter runs while it is open and stops
     when you close it. Run out and it simply ends.</p></div>
@@ -503,9 +503,9 @@ untouched, so what you type into a site stays between you and that site. Doing o
 mean installing a certificate that let us read everything you type, including passwords, and
 that is not what a watchdog needs.</p>
 
-<div class="note">Because the browser keeps your logins between sessions, treat it as a shared
-household computer rather than a private one: convenient for looking things up, wrong for your
-bank.</div>
+<div class="note">Your browser is saved for your next visit, encrypted, for 30 days. You can turn
+that off or clear it at any time. It is still somebody else's computer: convenient for looking
+things up, wrong for your bank.</div>
 
 <h2>Getting one</h2>
 <p>Open the boardwalk, go to <strong>Browser</strong>, and take a link. It is shown once and

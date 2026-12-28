@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { Icon } from "@/components/icons";
 import { Chips } from "@/components/ui";
 import { levelFor, UNLOCKS, UNLOCK_LABELS } from "@shared/levels.mjs";
@@ -65,8 +67,8 @@ export function LevelPanel({
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-black uppercase tracking-wider text-ink-faint">Level</h2>
-        <span className="text-xs font-bold text-ink-faint">
+        <h2 className="text-xl font-black text-ink">Level</h2>
+        <span className="text-sm text-ink-soft">
           <Chips credits={totalWagered} compact /> wagered
         </span>
       </div>
@@ -80,7 +82,7 @@ export function LevelPanel({
         <div className="min-w-0 flex-1">
           <p className="text-lg font-black text-ink">{name}</p>
           {overridden ? (
-            <p className="mt-1 text-[11px] text-ink-faint">Set by an operator.</p>
+            <p className="mt-1 text-sm text-ink-soft">Set by the staff.</p>
           ) : next ? (
             <>
               <div className="mt-1 h-2 overflow-hidden rounded-full border border-line bg-mist">
@@ -89,13 +91,13 @@ export function LevelPanel({
                   style={{ width: `${progress * 100}%` }}
                 />
               </div>
-              <p className="mt-1 text-[11px] text-ink-faint">
+              <p className="mt-1 text-sm text-ink-soft">
                 <Chips credits={remaining} compact /> more wagered to reach level {next.level},{" "}
                 {next.name}
               </p>
             </>
           ) : (
-            <p className="mt-1 text-[11px] text-ink-faint">Top of the ladder.</p>
+            <p className="mt-1 text-sm text-ink-soft">Top of the ladder.</p>
           )}
         </div>
       </div>
@@ -105,7 +107,7 @@ export function LevelPanel({
           <p
             key={unlock.key}
             className={cn(
-              "flex items-center gap-2 text-xs font-bold",
+              "flex items-center gap-2 text-sm font-bold",
               unlock.open ? "text-ink" : "text-ink-faint",
             )}
           >
@@ -115,7 +117,7 @@ export function LevelPanel({
               className={unlock.open ? "text-grass" : "text-ink-faint/60"}
             />
             {unlock.label}
-            <span className="ml-auto text-[11px] font-normal">
+            <span className="ml-auto text-sm font-normal">
               {unlock.open ? "unlocked" : `level ${unlock.at}`}
             </span>
           </p>
@@ -124,9 +126,11 @@ export function LevelPanel({
 
       {/* Levelling measures TIME PLAYED, not luck or balance — worth saying,
           because every other number on this page is about winning. */}
-      <p className="text-[11px] leading-relaxed text-ink-faint">
-        Levels come from how much you have wagered, not how much you have won — losing levels you
-        up exactly as fast as winning. Every solo game is available from level 1.
+      <p className="text-sm leading-relaxed text-ink-soft">
+        Levels come from how much you bet, not from how much you win.{" "}
+        <Link href="/levels" className="font-bold text-sea-deep hover:underline">
+          See all levels
+        </Link>
       </p>
     </div>
   );

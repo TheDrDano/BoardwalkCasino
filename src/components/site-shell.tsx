@@ -34,7 +34,7 @@ function Offline() {
   return (
     <div className="mx-auto max-w-md px-4 py-20">
       <Panel className="p-7 text-center">
-        <h1 className="sign-text text-2xl font-black text-coral">The casino is closed for a moment</h1>
+        <h1 className="text-2xl font-black text-ink">The casino is closed for a moment</h1>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">
           The game server can&apos;t be reached right now. Your tokens are safe. This page keeps
           checking and opens by itself when the server is back.

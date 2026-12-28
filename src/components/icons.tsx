@@ -396,6 +396,11 @@ export const Swap = (p: IconProps) => (
   </Svg>
 );
 
+export const Moon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M20 14.2A8.2 8.2 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2Z" />
+  </Svg>
+);
 export const Sun = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="4.4" />
@@ -493,6 +498,7 @@ export const ICONS = {
   caretDown: CaretDown,
   swap: Swap,
   sun: Sun,
+  moon: Moon,
   logo: Logo,
   chipMark: ChipMark,
 } as const;

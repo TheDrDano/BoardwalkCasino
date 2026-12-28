@@ -76,7 +76,7 @@ export default async function EmailPage() {
                 <Submit tone="main" name="audience" value="one">
                   Send to this player
                 </Submit>
-                <div className="flex items-end gap-2">
+                <div className="flex flex-wrap items-end gap-2">
                   <Field label="Type everyone to send to all">
                     <input name="confirm" autoComplete="off" className={cn(inputClass, "w-44")} />
                   </Field>

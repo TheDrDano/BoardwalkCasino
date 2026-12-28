@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { AccountSettings, DeleteAccount } from "@/components/account-settings";
+import { AccountSettings } from "@/components/account-settings";
 import { Icon } from "@/components/icons";
 import { LevelPanel } from "@/components/level-badge";
-import { SeedControls } from "@/components/seed-controls";
+import { CardTitle, HeroCard, Page, PageHero, Pill } from "@/components/page";
 import { useSession } from "@/components/session";
 import { Avatar, Badge, Button, Chips, Loading, Multiplier, Panel, Stat } from "@/components/ui";
 import { GOOGLE_ERRORS } from "@/lib/actions";
@@ -54,7 +54,7 @@ function readNotice(): { text: string; bad?: boolean } | null {
   const error = GOOGLE_ERRORS[params.get("error") ?? ""];
   if (error) return { text: error, bad: true };
   if (params.has("welcome")) {
-    return { text: "You're in, with 5,000 tokens. Pick your own username below." };
+    return { text: "You're in, with 5,000 tokens. You can pick your own username in Settings." };
   }
   if (params.get("google") === "connected") {
     return { text: "Google is connected. You can sign in with it from now on." };
@@ -62,7 +62,13 @@ function readNotice(): { text: string; bad?: boolean } | null {
   return null;
 }
 
-export function Profile() {
+const TABS = {
+  overview: { href: "/me", label: "Overview" },
+  bets: { href: "/me/bets", label: "Bets" },
+  settings: { href: "/me/settings", label: "Settings" },
+};
+
+export function Profile({ tab }: { tab: keyof typeof TABS }) {
   const router = useRouter();
   const { user: signedIn, status, refresh } = useSession();
   const { data, error, reload } = useApi<ProfileData>("/api/me");
@@ -82,29 +88,41 @@ export function Profile() {
 
   if (!data) return <Loading error={signedIn ? error : null} />;
   const { user } = data;
-  const net = user.totalWon - user.totalWagered;
 
   return (
-    <div className="mx-auto max-w-5xl px-3 py-6 sm:px-5">
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <Avatar
-          name={user.username}
-          hue={user.avatarHue}
-          avatarKey={user.avatarKey}
-          size={56}
-        />
-        <div className="flex-1">
-          <h1 className="text-2xl font-black text-ink">{user.username}</h1>
-          <p className="text-xs text-ink-faint">
-            Joined {new Date(user.createdAt).toLocaleDateString()}
+    <Page>
+      <PageHero
+        title={
+          <span className="flex items-center gap-4">
+            <Avatar name={user.username} hue={user.avatarHue} avatarKey={user.avatarKey} size={72} className="ring-4 ring-paper" />
+            <span className="min-w-0 break-words">{user.username}</span>
+          </span>
+        }
+        lead={
+          <>
+            On the pier since {new Date(user.createdAt).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
             {user.role !== "player" ? (
-              <>
-                {" · "}
-                <Badge tone="sunshine">{user.role}</Badge>
-              </>
+              <Badge tone="sunshine" className="ml-2 bg-paper">
+                {user.role}
+              </Badge>
             ) : null}
-          </p>
-        </div>
+          </>
+        }
+        aside={
+          <HeroCard label="Balance">
+            <Chips credits={user.balance} />
+          </HeroCard>
+        }
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex gap-2" aria-label="Your account">
+          {Object.entries(TABS).map(([key, { href, label }]) => (
+            <Pill key={key} href={href} current={key === tab}>
+              {label}
+            </Pill>
+          ))}
+        </nav>
         <Button
           variant="ghost"
           onClick={async () => {
@@ -121,7 +139,7 @@ export function Profile() {
         <p
           role="status"
           className={cn(
-            "mb-6 rounded-xl border-2 px-4 py-3 text-sm font-bold text-ink",
+            "rounded-xl border-2 px-4 py-3 text-sm font-bold text-ink",
             notice.bad ? "border-berry/50 bg-berry-wash" : "border-grass/50 bg-grass-wash",
           )}
         >
@@ -129,82 +147,88 @@ export function Profile() {
         </p>
       ) : null}
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Balance" value={<Chips credits={user.balance} compact />} />
+      {tab === "overview" ? (
+        <Overview data={data} />
+      ) : tab === "bets" ? (
+        <Panel className="p-0">
+          <CardTitle>Your last {data.recent.length || ""} bets</CardTitle>
+          <Bets bets={data.recent} />
+        </Panel>
+      ) : (
+        <AccountSettings user={user} onChange={changed} />
+      )}
+    </Page>
+  );
+}
+
+function Overview({ data: { user, recent } }: { data: ProfileData }) {
+  const net = user.totalWon - user.totalWagered;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Wagered" value={<Chips credits={user.totalWagered} compact />} />
-        <Stat label="Won" value={<Chips credits={user.totalWon} compact />} />
+        <Stat label="Won back" value={<Chips credits={user.totalWon} compact />} />
         <Stat
-          label="Net"
+          label={net >= 0 ? "You're up" : "You're down"}
           value={
-            <span className={net >= 0 ? "text-grass" : "text-berry"}>
-              <Chips credits={net} showSign compact />
+            <span className={net >= 0 ? "text-grass-deep" : "text-berry-deep"}>
+              <Chips credits={Math.abs(net)} compact />
             </span>
           }
         />
         <Stat label="Bets" value={user.betCount.toLocaleString()} />
-        <Stat label="Best multi" value={`${user.biggestMultiplier.toFixed(2)}×`} />
+        <Stat label="Best multiplier" value={`${user.biggestMultiplier.toFixed(2)}×`} />
       </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
-          <Panel>
-            <LevelPanel totalWagered={user.totalWagered} levelOverride={user.levelOverride} />
-          </Panel>
-
-          <AccountSettings user={user} onChange={changed} />
-
-          <SeedControls
-            initial={data.fairness}
-            bonusEligible={data.bonus.eligible}
-            lastBonusAt={data.bonus.lastClaimedAt}
-          />
-
-          {/* Last, and in its own panel — see the comment on the component. */}
-          <DeleteAccount username={user.username} hasPassword={user.hasPassword} />
-        </div>
-
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Panel className="p-5">
+          <LevelPanel totalWagered={user.totalWagered} levelOverride={user.levelOverride} />
+        </Panel>
         <Panel className="p-0">
-          <h2 className="border-b border-line/60 px-4 py-3 text-sm font-black uppercase tracking-wider text-ink-faint">
-            Recent bets
-          </h2>
-          <div className="max-h-[520px] overflow-y-auto">
-            {data.recent.length === 0 ? (
-              <p className="py-10 text-center text-sm text-ink-faint">
-                No bets yet.{" "}
-                <Link href="/" className="font-bold text-sea hover:underline">
-                  Pick a game
-                </Link>
-              </p>
-            ) : (
-              data.recent.map((bet) => (
-                <div
-                  key={bet.id}
-                  className="flex items-center gap-3 border-b border-line/30 px-4 py-2.5 last:border-0"
-                >
-                  <Icon name={GAMES_BY_KEY[bet.game]?.icon ?? "dice"} size={18} className="text-coral" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-ink-soft">
-                      {GAMES_BY_KEY[bet.game]?.name ?? bet.game}
-                    </p>
-                    <p className="text-[10px] text-ink-faint">
-                      {timeAgo(bet.createdAt)}
-                      {bet.nonce !== null ? ` · nonce ${bet.nonce}` : ""}
-                    </p>
-                  </div>
-                  <Chips credits={bet.stake} compact className="text-xs text-ink-faint" />
-                  <Multiplier value={bet.multiplier} className="w-16 text-right text-xs" />
-                  <Chips
-                    credits={bet.profit}
-                    showSign
-                    compact
-                    className={`w-20 text-right text-xs ${bet.profit > 0 ? "text-grass" : "text-ink-faint"}`}
-                  />
-                </div>
-              ))
-            )}
-          </div>
+          <CardTitle
+            aside={
+              <Link href="/me/bets" className="text-sm font-bold text-sea-deep hover:underline">
+                See more
+              </Link>
+            }
+          >
+            Latest bets
+          </CardTitle>
+          <Bets bets={recent.slice(0, 7)} />
         </Panel>
       </div>
-    </div>
+    </>
   );
+}
+
+function Bets({ bets }: { bets: ProfileData["recent"] }) {
+  if (bets.length === 0) {
+    return (
+      <p className="py-10 text-center text-sm text-ink-soft">
+        No bets yet.{" "}
+        <Link href="/games" className="font-bold text-sea-deep hover:underline">
+          Pick a game
+        </Link>
+      </p>
+    );
+  }
+  return bets.map((bet) => (
+    <div key={bet.id} className="flex items-center gap-3 border-b border-line/60 px-4 py-3 last:border-0">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-coral-wash">
+        <Icon name={GAMES_BY_KEY[bet.game]?.icon ?? "dice"} size={18} className="text-coral-deep" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-bold text-ink">{GAMES_BY_KEY[bet.game]?.name ?? bet.game}</p>
+        <p className="text-xs text-ink-faint">
+          <Chips credits={bet.stake} compact /> bet, {timeAgo(bet.createdAt)}
+        </p>
+      </div>
+      <Multiplier value={bet.multiplier} className="text-sm" />
+      <Chips
+        credits={bet.profit}
+        showSign
+        compact
+        className={cn("w-20 justify-end text-sm", bet.profit > 0 ? "text-grass-deep" : "text-ink-soft")}
+      />
+    </div>
+  ));
 }
